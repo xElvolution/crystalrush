@@ -14,7 +14,7 @@ import {
   type ToolType,
 } from '@crystalrush/shared';
 import { getPixelTile } from './pixelArt';
-import { getCharacterSheet, getSprite, type SpriteKey } from './sprites';
+import { getSprite, type SpriteKey } from './sprites';
 
 export interface Particle {
   x: number;
@@ -460,33 +460,27 @@ function drawCharacter(
   ctx.ellipse(x, y + 11, 11, 5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const sheet = getCharacterSheet(spriteKey);
-  if (sheet && sheet.naturalWidth >= 192) {
-    // 4x4 directional walk-cycle spritesheet (row 0=down, 1=left, 2=right, 3=up; 4 frames of 48x48)
-    const row = dir === 'left' ? 1 : dir === 'right' ? 2 : dir === 'up' ? 3 : 0;
-    const col = isMoving ? Math.floor(now / 130) % 4 : 0;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(sheet, col * 48, row * 48, 48, 48, Math.round(x - 19), Math.round(y - 26), 38, 38);
-  } else {
-    const sprite = getSprite(spriteKey);
-    if (sprite && sprite.naturalHeight > 0) {
-      const drawH = 38;
-      const drawW = Math.round((sprite.naturalWidth / sprite.naturalHeight) * drawH);
-      ctx.save();
-      ctx.translate(x, y + 11);
-      if (dir === 'left') ctx.scale(-1, 1);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(sprite, -Math.round(drawW / 2), -drawH, drawW, drawH);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = isSelf ? '#3b82f6' : '#f59e0b';
-      ctx.fillRect(x - 8, y - 10, 16, 18);
-      ctx.fillStyle = '#fde68a';
-      ctx.fillRect(x - 6, y - 19, 12, 10);
-    }
-  }
+  const walkPhase = isMoving ? now / 85 : 0;
+  const bob = isMoving ? -Math.abs(Math.sin(walkPhase)) * 3.5 : Math.sin(now / 360 + x * 0.04) * 0.6;
+  const tilt = isMoving ? Math.sin(walkPhase) * 0.08 : 0;
+  const sprite = getSprite(spriteKey);
 
-  const bob = isMoving ? Math.sin(now / 110) * 1.0 : 0;
+  if (sprite && sprite.naturalHeight > 0) {
+    const drawH = 42;
+    const drawW = Math.round((sprite.naturalWidth / sprite.naturalHeight) * drawH);
+    ctx.save();
+    ctx.translate(x, y + 12 + bob);
+    if (tilt !== 0) ctx.rotate(tilt);
+    if (dir === 'left') ctx.scale(-1, 1);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sprite, -Math.round(drawW / 2), -drawH, drawW, drawH);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = isSelf ? '#3b82f6' : '#f59e0b';
+    ctx.fillRect(x - 8, y - 10 + bob, 16, 18);
+    ctx.fillStyle = '#fde68a';
+    ctx.fillRect(x - 6, y - 19 + bob, 12, 10);
+  }
 
   if (equippedTool) {
     drawToolOverlay(ctx, x, y + bob, equippedTool, Boolean(swinging), glowingTool);
