@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: #08080a;
+  color: #f4f4f5;
+  overflow-x: hidden;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Authentic Spellborne matte obsidian HUD panels */
+.sb-panel {
+  background: rgba(10, 10, 13, 0.9);
+  border: 1px solid #27272e;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.sb-modal {
+  background: #08080a;
+  border: 1px solid #2a2a32;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
+}
+
+.sb-btn-icon {
+  background: rgba(12, 12, 16, 0.92);
+  border: 1px solid #2c2c35;
+  transition: border-color 120ms ease, background-color 120ms ease, transform 100ms ease;
+}
+
+.sb-btn-icon:hover {
+  border-color: #52525b;
+  background: rgba(24, 24, 30, 0.96);
+}
+
+/* Keep legacy class aliases for /sponsor page */
+.rpg-panel {
+  background: rgba(10, 10, 13, 0.94);
+  border: 1px solid #27272e;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+}
+
+.rpg-panel-gold {
+  background: rgba(16, 13, 9, 0.95);
+  border: 1px solid #b45309;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+}

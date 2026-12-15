@@ -1,0 +1,19 @@
+{
+  "name": "crystalrush",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "packages/shared",
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev --workspace=@crystalrush/server\" \"npm run dev --workspace=@crystalrush/web\"",
+    "dev:server": "npm run dev --workspace=@crystalrush/server",
+    "dev:web": "npm run dev --workspace=@crystalrush/web",
+    "build": "npm run build --workspace=@crystalrush/shared && npm run build --workspace=@crystalrush/server && npm run build --workspace=@crystalrush/web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
