@@ -405,26 +405,121 @@ def townhall():
                 dict(name="Town Hall Lobby", x=0, y=X(18), w=X(40), h=X(10))]
     return s
 
+def produce_stand():
+    """angled wooden produce stand with three bins and a striped awning sign"""
+    sp = Spr(104, 58)
+    sp.box(2, 30, 102, 58, "wood"); sp.hl(2, 102, 44, C("wood", 3))
+    for i, (m, hi) in enumerate([("red", "rose"), ("orange", "gold"), ("leaf", "leaf")]):
+        x0 = 6 + i * 32
+        sp.box(x0, 22, x0 + 28, 36, "darkwood")
+        for k in range(9):
+            fx = x0 + 3 + (k % 4) * 6 + (k // 4) % 2 * 3; fy = 18 + (k // 4) * 4
+            sp.el(fx, fy, fx + 6, fy + 6, C(m, 1)); sp.p(fx + 1, fy + 1, C(hi, 0))
+    for i in range(13):
+        sp.r(i * 8, 0, i * 8 + 8, 10, C("red" if i % 2 == 0 else "white", 1 if i % 2 == 0 else 0))
+    sp.hl(0, 104, 10, C("red", 3))
+    sp.box(30, 1, 74, 9, "cream"); text_c(sp, 52, 2, "FRESH", C("leaf", 3), F3)
+    sp.vl(2, 10, 30, C("darkwood", 1)); sp.vl(101, 10, 30, C("darkwood", 1))
+    return fin(sp, 52, 57, (-50, -4, 100, 4), (-50, -14, 100, 14))
+
+def basket_stack():
+    sp = Spr(30, 30)
+    for k in range(4):
+        y = 18 - k * 4
+        sp.box(2, y, 28, y + 10, "red"); sp.hl(4, 26, y + 3, C("red", 0)); sp.hl(4, 26, y + 7, C("red", 3))
+    sp.r(9, 2, 21, 4, C("iron", 1)); sp.vl(9, 2, 8, C("iron", 1)); sp.vl(20, 2, 8, C("iron", 1))
+    return fin(sp, 15, 29, (-13, -3, 26, 3), (-12, -6, 24, 6))
+
+def drinks_cooler():
+    sp = Spr(40, 62)
+    sp.box(0, 0, 40, 62, "teal"); sp.r(4, 10, 36, 56, C("glass", 0)); sp.frame(3, 9, 37, 57, C("teal", 3))
+    sp.box(0, 0, 40, 9, "red"); text_c(sp, 20, 1, "COLD", C("white", 0), F3)
+    for row, y in enumerate((14, 26, 38, 50)):
+        sp.hl(4, 36, y + 6, C("iron", 2))
+        for k, x in enumerate(range(6, 34, 5)):
+            m = ["red", "orange", "leaf", "cyan"][(row + k) % 4]
+            sp.r(x, y - 2, x + 3, y + 6, C(m, 1)); sp.p(x, y - 2, C(m, 0))
+    sp.line((8, 12), (14, 20), C("white", 0))
+    return fin(sp, 20, 61, (0, 0, 20, 3), (-20, -10, 40, 10))
+
+def store_sign():
+    sp = Spr(100, 30)
+    sp.box(0, 0, 100, 30, "teal"); sp.frame(2, 2, 98, 28, C("gold", 1))
+    text_c(sp, 50, 7, "CRYSTAL", C("cream", 0), F3); text_c(sp, 50, 16, "MART", C("gold", 0), F3)
+    sp.poly([(12, 9), (17, 15), (12, 21), (7, 15)], C("cyan", 1)); sp.poly([(88, 9), (93, 15), (88, 21), (83, 15)], C("cyan", 1))
+    return fin(sp, 50, 30)
+
 def market():
     s, dx = room("market", "Supermarket", 22, 15, "m", 3, back_at=[X(9) + 16, X(53) + 6])
     for x in (X(3), X(5), X(7), X(15), X(17), X(19)):
         s.put("fridge", fridge(64), x, X(4) + 20, collide=True)
-    s.put("window_wall", window_wall(), X(11), X(3) + 10, collide=False, shadow=False)
     for row, y in enumerate((X(7) + 16, X(10) + 16)):
         for x in (X(4), X(8) + 16, X(15) + 16):
             g = [("red", "gold", "orange"), ("leaf", "rose", "navy"), ("gold", "white", "red")][(row + x // 100) % 3]
             s.put("shelf_%d" % ((row * 3 + x // 100) % 3), shelf(96, g + ("teal",)), x, y)
     s.put("counter", counter(128, "teal" if False else "darkwood"), X(dx) + 120, X(12) + 20)
-    for x, m in [(X(2) + 8, "red"), (X(3), "orange"), (X(2) + 8, "leaf")]:
-        pass
-    s.put("crate_red", P.crate("red"), X(2) + 4, X(12) + 10); s.put("crate_leaf", P.crate("leaf"), X(3) + 12, X(13) + 6); s.put("crate_orange", P.crate("orange"), X(2) + 4, X(13) + 26)
+    s.put("crate_red", P.crate("red"), X(1) + 20, X(12) + 10); s.put("crate_orange", P.crate("orange"), X(1) + 20, X(13) + 26)
     s.put("sacks", sacks(), X(6), X(13) + 20)
     s.put("plant", plant(), X(20) + 20, X(13) + 26)
+    s.put("store_sign", store_sign(), X(11), X(2) + 26, collide=False, shadow=False)
+    s.put("poster_0", poster(0), X(8) + 20, X(3) + 22, collide=False, shadow=False)
+    s.put("poster_2", poster(2), X(13) + 12, X(3) + 22, collide=False, shadow=False)
+    s.put("produce_stand", produce_stand(), X(5) + 8, X(12) + 14)
+    s.put("basket_stack", basket_stack(), X(9) + 20, X(13) + 26)
+    s.put("basket_stack", basket_stack(), X(13) + 12, X(13) + 26)
+    s.put("drinks_cooler", drinks_cooler(), X(20) + 8, X(8) + 10)
+    s.put("drinks_cooler", drinks_cooler(), X(20) + 8, X(10) + 24)
+    s.put("display_case", display_case("rose"), X(12) - 4, X(8) + 26)
+    s.put("rug_m", rug(128, 56, "teal"), X(15) + 24, X(13) + 30, collide=False, shadow=False, sort=0)
+    s.npcs.append(dict(name="Shopper Lola", sheet="npc_3", route=[[X(13) + 12, X(12)], [X(13) + 12, X(6) + 12], [X(6) + 16, X(6) + 12], [X(6) + 16, X(9) + 12], [X(18), X(9) + 12], [X(18), X(12)]], idle=3))
     s.npcs.append(dict(name="Mira", sheet="cashier", route=[[X(dx) + 140, X(11) + 22]], idle=4, face="down", id="mira"))
     s.door("talk_mira", "Talk to Mira", X(dx) + 120, X(12) + 22, 100, 26, kind="talk", npc="mira", title="Supermarket")
     s.lights.append([X(11), X(3), 70, "lamp"])
     s.zones.append(dict(name="Supermarket", x=0, y=0, w=X(22), h=X(15)))
     return s
+
+def grindstone():
+    sp = Spr(34, 34)
+    sp.box(4, 20, 30, 34, "darkwood"); sp.r(6, 22, 28, 32, C("darkwood", 2))
+    sp.el(7, 2, 27, 24, C("stone", 2)); sp.el(9, 4, 25, 22, C("stone", 1)); sp.el(14, 9, 20, 15, C("iron", 2))
+    sp.line((17, 12), (32, 6), C("wood", 2), 2); sp.p(10, 6, C("white", 0))
+    return fin(sp, 17, 33, (-15, -3, 30, 3), (-14, -8, 28, 8))
+
+def lumber_pile():
+    sp = Spr(56, 28)
+    for row, y in enumerate((16, 9, 2)):
+        for k in range(4 - row):
+            x = 4 + row * 6 + k * 12
+            sp.el(x, y, x + 12, y + 12, C("wood", 2)); sp.el(x + 2, y + 2, x + 10, y + 10, C("wood", 0)); sp.p(x + 6, y + 6, C("wood", 2))
+    return fin(sp, 28, 27, (-26, -3, 52, 3), (-26, -10, 52, 10))
+
+def wardrobe():
+    sp = Spr(44, 60)
+    sp.box(0, 4, 44, 60, "wood"); sp.box(0, 0, 44, 6, "darkwood")
+    sp.r(3, 9, 21, 56, C("wood", 1)); sp.r(23, 9, 41, 56, C("wood", 1)); sp.vl(22, 8, 57, C("wood", 3))
+    sp.r(18, 30, 20, 34, C("gold", 1)); sp.r(24, 30, 26, 34, C("gold", 1))
+    return fin(sp, 22, 59, (0, 0, 22, 3), (-22, -12, 44, 12))
+
+def snack_stand():
+    sp = Spr(80, 60)
+    sp.box(2, 30, 78, 60, "red"); sp.hl(2, 78, 44, C("red", 3)); sp.box(6, 46, 74, 56, "cream")
+    text_c(sp, 40, 48, "SNACKS", C("red", 2), F3)
+    for i in range(10): sp.r(i * 8, 0, i * 8 + 8, 12, C("gold" if i % 2 == 0 else "white", 1 if i % 2 == 0 else 0))
+    sp.hl(0, 80, 12, C("gold", 3)); sp.vl(4, 12, 30, C("iron", 2)); sp.vl(75, 12, 30, C("iron", 2))
+    for k, x in enumerate(range(10, 70, 12)):
+        m = ["orange", "gold", "rose", "white", "red"][k % 5]
+        sp.r(x, 22, x + 8, 30, C(m, 1)); sp.p(x + 1, 22, C(m, 0))
+    return fin(sp, 40, 59, (-38, -4, 76, 4), (-38, -16, 76, 16))
+
+def vending():
+    sp = Spr(36, 60)
+    sp.box(0, 0, 36, 60, "navy"); sp.r(4, 6, 24, 46, C("glass", 0)); sp.frame(3, 5, 25, 47, C("navy", 3))
+    for row in range(4):
+        for k in range(3):
+            m = ["red", "leaf", "gold", "cyan"][(row + k) % 4]; x = 6 + k * 6; y = 9 + row * 9
+            sp.r(x, y, x + 4, y + 6, C(m, 1))
+    sp.r(27, 10, 33, 16, C("cyan", 1)); sp.r(27, 20, 33, 30, C("iron", 1)); sp.r(6, 50, 22, 56, C("navy", 3))
+    return fin(sp, 18, 59, (0, 0, 18, 3), (-18, -10, 36, 10))
 
 def toolshop():
     s, dx = room("toolshop", "Tool Shop", 18, 13, "o", 3, back_at=[X(19) + 16, X(53) + 6])
@@ -437,6 +532,12 @@ def toolshop():
     s.put("counter_t", counter(112, "darkwood", register=False), X(dx) + 96, X(9) + 16)
     s.put("barrel", P.barrel(), X(16) + 10, X(11) + 8); s.put("barrel", P.barrel(), X(16) + 10, X(10) + 2)
     s.put("crate_orange", P.crate("orange"), X(1) + 22, X(11) + 10)
+    s.put("grindstone", grindstone(), X(16) + 4, X(7) + 22)
+    s.put("lumber_pile", lumber_pile(), X(6) + 16, X(11) + 22)
+    s.put("display_case_tools", display_case("cyan"), X(13) + 20, X(12) - 2)
+    s.put("tool_rack_pick2", tool_rack("pickaxe", 48), X(10) + 8, X(4) + 26, collide=True)
+    s.put("rug_t", rug(96, 48, "red"), X(dx), X(10) + 26, collide=False, shadow=False, sort=0)
+    s.put("plant", plant(), X(1) + 22, X(8) + 20)
     s.npcs.append(dict(name="Smith Garo", sheet="smith", route=[[X(dx) + 112, X(8) + 18]], idle=4, face="down", id="garo"))
     s.door("talk_garo", "Talk to Smith Garo", X(dx) + 96, X(9) + 18, 100, 26, kind="talk", npc="garo", title="Tool Shop")
     s.lights += [[X(14), X(5), 90, "forge"]]
@@ -454,6 +555,9 @@ def home():
     s.put("table", table(64), X(9) + 16, X(7) + 16)
     s.put("chair", chair(), X(8) + 6, X(7) + 18); s.put("chair", chair(), X(11) + 6, X(7) + 18)
     s.put("plant", plant(), X(12) + 20, X(9) + 20)
+    s.put("wardrobe", wardrobe(), X(2) + 8, X(9) + 28)
+    s.put("plant", plant(), X(4) + 16, X(9) + 26)
+    s.put("crystal_lamp", P.crystal_cluster("cyan", False), X(5) + 4, X(5) + 14, collide=False)
     s.put("window_wall", window_wall(), X(4), X(3) + 10, collide=False, shadow=False)
     s.put("painting_lake", painting("lake"), X(9) + 16, X(3) + 4, collide=False, shadow=False)
     s.door("use_bed", "Rest in bed", X(2) + 8, X(6) + 22, 52, 24, kind="bed", title="Bed")
@@ -476,6 +580,12 @@ def arena_hall():
     s.put("counter_a", counter(112, "darkwood"), X(dx) - 150, X(10) + 8)
     for x in (X(2) + 8, X(22) - 8): s.put("plant", plant(), x, X(12) - 4)
     s.put("bench", P.bench(), X(16) + 16, X(11) + 10); s.put("bench", P.bench(), X(19) + 16, X(11) + 10)
+    s.put("snack_stand", snack_stand(), X(3) + 8, X(11) + 22)
+    s.put("vending", vending(), X(1) + 24, X(8) + 26); s.put("vending", vending(), X(22) + 6, X(8) + 26)
+    s.put("bench", P.bench(), X(16) + 16, X(8) + 26); s.put("bench", P.bench(), X(8) + 16, X(8) + 26)
+    s.lights += [[X(4) + 16, X(10), 70, "lamp"], [X(20), X(8) - 30, 60, "crystal"], [X(4), X(8) - 30, 60, "crystal"]]
+    s.npcs.append(dict(name="Fan Rio", sheet="npc_1", route=[[X(9), X(7) + 20], [X(16), X(7) + 20], [X(16), X(10)], [X(9), X(10)]], idle=2))
+    s.npcs.append(dict(name="Fan Dee", sheet="npc_5", route=[[X(18), X(10) + 10], [X(14), X(7) + 8], [X(10), X(10) + 10]], idle=3))
     s.npcs.append(dict(name="Usher Tam", sheet="usher", route=[[X(dx) - 150, X(9) + 12]], idle=4, face="down", id="tam"))
     s.door("talk_tam", "Talk to Usher Tam", X(dx) - 150, X(10) + 10, 100, 26, kind="talk", npc="tam", title="Arena")
     s.door("gate_pitch", "Look through the gates", X(dx), X(6) + 4, 128, 24, kind="talk", npc="pitch", title="Arena Gates")

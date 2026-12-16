@@ -19,6 +19,7 @@ def build_city():
     g(26, 9, 32, 45, "s"); g(27, 10, 31, 44, "r")   # west ring
     g(64, 9, 70, 45, "s"); g(65, 10, 69, 44, "r")   # east ring
     g(45, 3, 51, 10, "s"); g(46, 3, 50, 10, "r")    # mine road
+    g(74, 27, 80, 31, "d"); g(82, 27, 86, 30, "d")   # Sunstone Playground sand pits
     g(34, 15, 62, 39, "p")                          # Town Hall plaza (lawns on either side)
     g(32, 15, 64, 29, "g")                          # civic park lawn the Town Hall stands in
     g(34, 38, 62, 39, "q"); g(34, 29, 35, 39, "q"); g(61, 29, 62, 39, "q"); g(34, 29, 39, 30, "q"); g(58, 29, 62, 30, "q")
@@ -183,9 +184,24 @@ def build_city():
     # around the station and houses on the north road
     for x, y in [(X(32) - 12, X(3)), (X(33), X(7)), (X(52), X(4)), (X(64), X(5))]: tree(x, y)
     # NE block above the avenue houses: an orchard grid
-    for gx in range(71, 90, 4):
-        for gy in (25, 30):
-            tree(X(gx) + 16, X(gy) + 10, None)
+    # Sunstone Playground: paved play square with a slide tower, swings, sandbox, flower beds and shade trees
+    s.put("slide_tower", P.slide_tower(), X(75) + 16, X(29) + 20)
+    s.put_anim("swings", P.swing_frames(), X(84), X(29) + 10, fps=5)
+    s.put("sandbox", P.sandbox(), X(78) + 8, X(30) + 22)
+    for i, x in enumerate(range(X(73), X(89), 34)):
+        s.put("flower_bush" if i % 2 else "flower_bush2", P.flower_bush("rose" if i % 2 else "gold"), x + 8, X(33) + 6)
+    for i, x in enumerate((X(74), X(78) + 16, X(85) + 16)):
+        s.put("tree_oak_%d" % (i % 3), P.tree_oak(i % 3), x, X(24) + 20)
+    for x, y in [(X(74) + 4, X(32) + 20), (X(85) + 16, X(32) + 4)]:
+        s.put("round_bed", P.round_bed(), x, y)
+    for x, y in [(X(81), X(31) + 20), (X(88), X(31) + 4), (X(72) + 20, X(26) + 10), (X(81) + 8, X(26) + 4)]:
+        s.put("bench", P.bench(), x, y)
+    for x, y in [(X(72) + 16, X(24) + 26), (X(89) + 8, X(24) + 26), (X(72) + 16, X(32) + 20), (X(89) + 8, X(32) + 20)]:
+        s.put("lamp_crystal", P.lamp_crystal(), x, y); s.lights.append([x, y - 44, 60, "crystal"])
+    for i, (x, y) in enumerate([(X(71) + 8, X(28) + 10), (X(90) + 8, X(28) + 10), (X(71) + 8, X(32) + 16), (X(90) + 8, X(32) + 16)]):
+        s.put("tree_oak_%d" % (i % 3), P.tree_oak(i % 3), x, y)
+    s.npcs += [dict(name="Kid Bisi", sheet="npc_3", route=[[X(74), X(30) + 8], [X(79), X(30) + 8], [X(82), X(26) + 20], [X(78), X(26) + 20]], idle=2),
+               dict(name="Kid Tunde", sheet="npc_1", route=[[X(85), X(31)], [X(87), X(27) + 20], [X(81), X(30)]], idle=3)]
     # Exchange forecourt shrubs
     for x in (X(72) + 8, X(84) - 8): s.put("bush", BU, x, X(18) - 4)
     # SW: between avenue and the shops

@@ -89,10 +89,15 @@ def support_beam():
 def plot(state):
     sp = Spr(30, 30)
     if state == "grass":
-        sp.r(0, 0, 30, 30, C("dirt", 1)); sp.frame(0, 0, 30, 30, C("dirt", 2))
-        for x, y in [(6, 8), (18, 6), (12, 18), (23, 21), (5, 24)]:
-            sp.p(x, y, C("leaf", 2)); sp.p(x + 1, y - 1, C("leaf", 1)); sp.p(x + 2, y, C("leaf", 2))
-        return S(sp.im, 16, 31, None, None)
+        # untilled plot: a pegged bed of wild grass and clover waiting for the hoe
+        sp.r(0, 0, 30, 30, C("soil", 2)); sp.r(1, 1, 29, 29, C("grass", 1))
+        for x, y in [(4, 6), (11, 4), (19, 7), (25, 4), (7, 13), (15, 12), (23, 14), (4, 21), (12, 20), (20, 22), (26, 25), (9, 26)]:
+            sp.vl(x, y, y + 3, C("leaf", 2)); sp.p(x - 1, y + 1, C("leaf", 1)); sp.p(x + 1, y, C("leaf", 0))
+        for x, y in [(16, 18), (6, 9), (24, 19)]:
+            sp.p(x, y, C("white", 0)); sp.p(x + 1, y + 1, C("gold", 0))
+        for cx, cy in [(0, 0), (29, 0), (0, 29), (29, 29)]:
+            sp.r(cx - (1 if cx else 0), cy - (1 if cy else 0), cx + (2 if not cx else 1), cy + (2 if not cy else 1), C("wood", 1))
+        return S(ink_edges(sp.im), 16, 31, None, None)
     sp.box(0, 0, 30, 30, "soil")
     for y in (6, 14, 22): sp.hl(2, 28, y, C("soil", 3)); sp.hl(2, 28, y + 1, C("soil", 0))
     if state == "seeded":
@@ -297,6 +302,10 @@ def mine():
     for x, y in [(X(10), X(10)), (X(23), X(14) + 20), (X(27), X(6) + 10), (X(3) + 8, X(8))]:
         s.put("rock", P.rock("rock", 26), x, y)
     s.put("crate_orange", P.crate("orange"), X(19) + 20, X(18) + 10); s.put("barrel", P.barrel(), X(15) - 10, X(18) + 10)
+    # jagged rock walls down both sides of the cavern
+    for i, ty in enumerate(range(5, 21, 3)):
+        s.put("outcrop_w%d" % i, outcrop(40 + i, 52, 64), X(2) + 6, X(ty) + 30)
+        s.put("outcrop_e%d" % i, outcrop(60 + i, 52, 64), X(32) - 6, X(ty) + 46)
     # cave dressing: rock formations, stalagmites, pebbles and work props so no floor reads empty
     crops = [(3, 6, 0), (12, 5, 1), (20, 7, 2), (29, 7, 3), (13, 15, 4), (24, 10, 5), (21, 15, 6), (5, 16, 7), (28, 17, 8), (9, 13, 9), (31, 20, 10), (3, 20, 11), (25, 20, 12), (10, 9, 13)]
     for tx, ty, sd in crops:
@@ -321,6 +330,69 @@ def mine():
     s.zones.append(dict(name="Crystal Mine", x=0, y=0, w=X(34), h=X(24)))
     s.spawn = (X(17), X(22))
     return s
+
+def pumpkin_patch():
+    sp = Spr(62, 30)
+    sp.r(0, 6, 62, 30, C("soil", 2)); sp.r(1, 7, 61, 29, C("soil", 1))
+    for i, (x, y) in enumerate([(4, 10), (22, 8), (40, 11), (12, 19), (31, 18), (49, 20)]):
+        w = 12 if i % 2 else 10
+        sp.el(x, y, x + w, y + 8, C("orange", 2)); sp.el(x, y, x + w - 2, y + 7, C("orange", 1)); sp.vl(x + w // 2, y + 1, y + 7, C("orange", 3))
+        sp.p(x + 2, y + 1, C("gold", 0)); sp.r(x + w // 2 - 1, y - 2, x + w // 2 + 1, y, C("leaf", 3))
+        sp.el(x + w - 1, y - 3, x + w + 5, y + 1, C("leaf", 1))
+    return fin(sp, 31, 29, None, None)
+
+def cabbage_row():
+    sp = Spr(62, 26)
+    sp.r(0, 6, 62, 26, C("soil", 2)); sp.r(1, 7, 61, 25, C("soil", 1))
+    for x in range(4, 58, 11):
+        for y in (8, 16):
+            sp.el(x, y, x + 9, y + 8, C("leaf", 2)); sp.el(x + 1, y, x + 8, y + 6, C("leaf", 1)); sp.el(x + 3, y + 2, x + 6, y + 5, C("leaf", 0))
+    return fin(sp, 31, 25, None, None)
+
+def wheelbarrow():
+    sp = Spr(40, 26)
+    sp.poly([(2, 6), (30, 6), (26, 18), (8, 18)], C("teal", 2)); sp.poly([(4, 7), (28, 7), (26, 10), (6, 10)], C("soil", 1))
+    sp.el(4, 4, 12, 8, C("leaf", 1)); sp.el(14, 3, 22, 8, C("orange", 1))
+    sp.line((30, 8), (39, 2), C("wood", 2), 2); sp.line((8, 18), (4, 25), C("iron", 2))
+    sp.el(24, 16, 34, 26, C("iron", 3)); sp.el(26, 18, 32, 24, C("iron", 1))
+    return fin(sp, 20, 25, (-18, -3, 36, 3), (-16, -6, 32, 6))
+
+def watering_can():
+    sp = Spr(22, 16)
+    sp.box(4, 4, 16, 15, "teal"); sp.line((16, 6), (21, 2), C("teal", 2), 2); sp.r(19, 0, 22, 3, C("teal", 1))
+    sp.line((6, 4), (10, 0), C("teal", 3)); sp.line((10, 0), (14, 4), C("teal", 3))
+    return fin(sp, 10, 15, (-8, -2, 16, 2), None)
+
+def coop():
+    sp = Spr(76, 64)
+    sp.box(6, 24, 70, 62, "wood")
+    for x in range(10, 70, 8): sp.vl(x, 26, 61, C("wood", 2))
+    sp.poly([(0, 26), (38, 2), (76, 26)], C("red", 1)); sp.poly([(38, 2), (76, 26), (38, 26)], C("red", 2))
+    for k in range(4): sp.hl(8 + k * 6, 68 - k * 6, 22 - k * 5, C("red", 3))
+    sp.box(30, 40, 46, 62, "darkwood"); sp.r(32, 42, 44, 60, C("darkwood", 3))
+    sp.poly([(46, 62), (60, 62), (46, 50)], C("wood", 1))
+    sp.box(12, 32, 24, 42, "cream"); sp.r(14, 34, 22, 40, C("glass", 1))
+    return fin(sp, 38, 62, (-36, -6, 72, 6), (-34, -18, 68, 18))
+
+def chicken_frames(m="white"):
+    fr = []
+    for k in range(4):
+        sp = Spr(14, 14)
+        peck = 2 if k == 2 else 0
+        sp.el(2, 5, 12, 13, C(m, 1)); sp.el(2, 5, 10, 11, C(m, 0)); sp.r(1, 6, 3, 9, C(m, 2))
+        hx = 9 + (1 if peck else 0); hy = 2 + peck
+        sp.el(hx, hy, hx + 5, hy + 5, C(m, 0)); sp.p(hx + 3, hy + 1, C("navy", 3)); sp.p(hx + 5, hy + 3, C("orange", 1)); sp.p(hx + 2, hy - 1, C("red", 1)); sp.p(hx + 3, hy - 1, C("red", 1))
+        sp.vl(6, 13, 13, C("orange", 2)); sp.vl(9, 13, 13, C("orange", 2))
+        fr.append(fin(sp, 7, 13, (-5, -2, 10, 2), None))
+    return fr
+
+def beehive():
+    sp = Spr(22, 30)
+    sp.box(4, 22, 18, 30, "darkwood")
+    for k, y in enumerate((4, 10, 16)):
+        sp.box(1, y, 21, y + 7, "gold"); sp.hl(2, 20, y + 6, C("gold", 3))
+    sp.box(0, 0, 22, 5, "wood"); sp.r(9, 18, 13, 21, C("gold", 3))
+    return fin(sp, 11, 29, (-9, -3, 18, 3), (-9, -6, 18, 6))
 
 def farm():
     s = Scene("farm", "Sunfield Farm", 36, 24)
@@ -352,6 +424,27 @@ def farm():
     for x, y in [(X(34), X(14)), (X(34), X(19)), (X(31), X(23))]: s.put("pine", PN, x, y)
     s.put("flower_bush", P.flower_bush("rose"), X(16), X(10)); s.put("flower_bush2", P.flower_bush("gold"), X(26), X(10) + 6)
     s.put("crate_orange", P.crate("orange"), X(15) + 8, X(9) + 10); s.put("crate_leaf", P.crate("leaf"), X(27) + 16, X(10) + 24)
+    # Juno's own beds below the work plots
+    for x in (X(14) + 16, X(17) + 16, X(20) + 16):
+        s.put("pumpkin_patch", pumpkin_patch(), x, X(20) + 28, collide=False)
+    for x in (X(23) + 16, X(26) + 16, X(29) + 16):
+        s.put("cabbage_row", cabbage_row(), x, X(20) + 26, collide=False)
+    s.put("sign_beds", P.signpost("JUNO'S BEDS"), X(32) + 8, X(21) + 6)
+    s.put("wheelbarrow", wheelbarrow(), X(29) + 20, X(17) + 24)
+    s.put("watering_can", watering_can(), X(15) + 4, X(18) + 28)
+    s.put("barrel", P.barrel(), X(29) + 22, X(15) + 8)
+    # chicken coop with pecking hens by the well
+    s.put("coop", coop(), X(4), X(9))
+    for i, (x, y, m) in enumerate([(X(3) + 12, X(10) + 18, "white"), (X(6) + 10, X(10) + 2, "white"), (X(5), X(10) + 20, "orange"), (X(7) + 20, X(9) + 18, "white")]):
+        s.put_anim("hen_%s" % m, chicken_frames(m), x, y, fps=3 + i % 2, collide=False)
+    s.put("hay_coop", hay(), X(7) + 16, X(7) + 20)
+    # beehives and flowers on the east lawn
+    for x, y in [(X(31) + 8, X(13) + 20), (X(32) + 16, X(14) + 28), (X(31) + 4, X(16) + 4)]:
+        s.put("beehive", beehive(), x, y)
+    for x, y, pk in [(X(30), X(12) + 20, "rose"), (X(33) + 8, X(12) + 24, "gold"), (X(33), X(17) + 4, "violet"), (X(1) + 16, X(15) + 10, "gold"), (X(8), X(15) + 24, "rose"), (X(4) + 8, X(19) + 20, "violet"), (X(8) + 16, X(22) + 8, "rose")]:
+        s.put("flower_bush_" + pk, P.flower_bush(pk), x, y)
+    for x, y in [(X(1) + 8, X(18)), (X(9) + 8, X(20) + 20), (X(5), X(15) + 4)]:
+        s.put("bush", P.bush("leaf", 26), x, y)
     s.put("exit_arrow", exit_arrow("left"), X(1) + 8, X(11) - 4)
     s.door("talk_grower", "Talk to Grower Juno", X(11) - 8, X(15) + 6, 44, 28, kind="talk", npc="juno", title="Farm")
     s.npcs.append(dict(name="Grower Juno", sheet="grower", route=[[X(11) - 8, X(15) + 2]], idle=4, face="right", id="juno"))

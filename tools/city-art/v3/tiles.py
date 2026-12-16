@@ -182,7 +182,18 @@ class Tiles:
     def t_v(self, sp, nb, var, tx, ty):
         """cave floor"""
         sp.r(0, 0, T, T, C("cave", 0))
-        if var % 4 == 0: sp.p(5 + var % 20, 6 + var % 19, C("cave", 1)); sp.p(6 + var % 20, 6 + var % 19, C("rock", 2))
+        h = (tx * 73856093) ^ (ty * 19349663)
+        for k in range(5):
+            h = (h * 1103515245 + 12345) & 0x7fffffff
+            x, y = h % 30, (h >> 8) % 30
+            sp.p(x, y, C("cave", 1)); 
+            if k % 2 == 0: sp.p(x + 1, y, C("cave", 1))
+        if h % 3 == 0:
+            x, y = (h >> 4) % 22 + 3, (h >> 9) % 20 + 6
+            sp.el(x, y, x + 5, y + 3, C("rock", 2)); sp.p(x + 1, y, C("rock", 1)); sp.hl(x + 1, x + 4, y + 3, C("cave", 2))
+        if h % 5 == 1:
+            x, y = (h >> 3) % 18 + 4, (h >> 7) % 18 + 6
+            for d in range(6): sp.p(x + d, y + (d // 2) + (1 if d == 4 else 0), C("cave", 2))
         if var % 6 == 0: sp.hl(12, 16, 20, C("cave", 1))
         up, rt, dn, lf = nb[:4]
         for n, s in ((up, 0), (lf, 3), (rt, 1)):

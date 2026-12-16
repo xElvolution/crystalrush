@@ -434,3 +434,43 @@ def wave_frames(spr, x_from, n=6, amp=1.6, k=0.45):
             im.alpha_composite(col, (x, 2 + dy))
         out.append(S(im, spr.ax, spr.ay + 2, spr.sh, spr.col))
     return out
+
+
+def slide_tower():
+    """playground tower with a ladder, a teal roof and a yellow slide"""
+    sp = Spr(84, 74)
+    for x in (6, 34): sp.box(x, 22, x + 4, 72, "iron")
+    sp.box(4, 34, 40, 40, "wood"); sp.hl(4, 40, 39, C("wood", 3))
+    sp.poly([(2, 22), (22, 6), (42, 22)], C("teal", 1)); sp.poly([(22, 6), (42, 22), (22, 22)], C("teal", 2))
+    sp.r(20, 2, 24, 7, C("red", 1))
+    for y in range(44, 72, 6): sp.hl(12, 32, y, C("iron", 1))
+    sp.vl(12, 40, 72, C("iron", 2)); sp.vl(32, 40, 72, C("iron", 2))
+    sp.poly([(40, 34), (48, 34), (82, 66), (82, 72), (74, 72), (40, 40)], C("gold", 1))
+    sp.poly([(40, 34), (44, 34), (80, 68), (76, 68), (40, 38)], C("gold", 0))
+    sp.line((40, 41), (74, 72), C("gold", 3))
+    return fin(sp, 40, 72, (-38, -6, 82, 6), (-36, -12, 44, 12))
+
+def swing_frames():
+    """a two-seat swing set; the seats swing on a 6-frame loop"""
+    out = []
+    for k in range(6):
+        sp = Spr(64, 54)
+        sp.line((4, 52), (12, 4), C("red", 2), 2); sp.line((20, 52), (12, 4), C("red", 2), 2)
+        sp.line((44, 52), (52, 4), C("red", 2), 2); sp.line((60, 52), (52, 4), C("red", 2), 2)
+        sp.box(10, 2, 54, 6, "red")
+        off = [0, 3, 5, 3, 0, -3][k], 
+        o = [0, 3, 5, 3, -3, -5][k]
+        for i, cx in enumerate((24, 40)):
+            dx = o if i == 0 else -o
+            sp.line((cx - 4, 6), (cx - 4 + dx, 36), C("iron", 2)); sp.line((cx + 4, 6), (cx + 4 + dx, 36), C("iron", 2))
+            sp.box(cx - 6 + dx, 36, cx + 6 + dx, 40, "teal" if i == 0 else "gold")
+        out.append(fin(sp, 32, 52, (-30, -4, 60, 4), (-30, -6, 60, 6)))
+    return out
+
+def sandbox():
+    sp = Spr(56, 34)
+    sp.box(0, 4, 56, 34, "wood"); sp.r(4, 8, 52, 30, C("sand", 1))
+    for x, y in [(10, 14), (30, 20), (44, 12), (20, 24)]: sp.r(x, y, x + 4, y + 2, C("sand", 2))
+    sp.box(34, 12, 42, 18, "red"); sp.line((42, 13), (46, 10), C("iron", 1))
+    sp.el(12, 16, 22, 22, C("sand", 2)); sp.p(14, 16, C("sand", 0))
+    return fin(sp, 28, 33, None, (-28, -10, 56, 10))
