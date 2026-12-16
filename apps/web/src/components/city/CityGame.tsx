@@ -1,398 +1,610 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { CityEngine, type HudState, type Interact } from "./engine";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CityEngine, type Actor, type Dir, type HudState, type Interact } from "./engine";
+import { FOLK, STARTERS, portrait, type Look } from "./charsheet";
+import { ITEMS, LINES, MAX_DUR, PREMIUM_CURRENCY, PREMIUM_PACKS, PREMIUM_PAYMENTS_LIVE, PREMIUM_USES, SOFT_CURRENCY, SPEAKERS, TASKS, TOOL_ICON, TOOL_NAMES, UPGRADE, repairCost, type ItemId, type ToolId, type ToolState } from "./content";
 import LoadingScreen from "./LoadingScreen";
+import Onboarding, { type Profile } from "./Onboarding";
+import Dialogue, { type Choice, type DialogueData } from "./Dialogue";
+import Fishing from "./Fishing";
+import { sfx } from "./sfx";
+import "./city.css";
 
-type ToolId = "pickaxe" | "rod" | "rake";
-interface Tool { id: ToolId; name: string; key: string; dur: number }
-interface Item { id: string; name: string; price: number; note: string; icon: string; tool?: ToolId }
-interface Task { id: string; title: string; detail: string; reward: number; goal: number; place: string }
+const SCENES = ["city", "townhall", "market", "toolshop", "home", "arena", "dock", "mine", "farm"];
+const PLAZA: [number, number] = [1536, 1010];
+const PROFILE_KEY = "crystalrush.profile.v1", SAVE_KEY = "crystalrush.save.v1";
 
-const SUPERMARKET: { tools: Item[]; food: Item[] } = {
-  tools: [
-    { id: "pickaxe", name: "Iron Pickaxe", price: 45, note: "Breaks copper and quartz veins", icon: "pickaxe", tool: "pickaxe" },
-    { id: "rod", name: "Willow Rod", price: 35, note: "Steady line for river trout", icon: "rod", tool: "rod" },
-    { id: "rake", name: "Garden Rake", price: 30, note: "Tills two plots per swing", icon: "rake", tool: "rake" },
-  ],
-  food: [
-    { id: "bread", name: "Fresh Bread", price: 4, note: "Restores 20 stamina", icon: "scroll" },
-    { id: "apples", name: "Apple Basket", price: 6, note: "Restores 30 stamina", icon: "scroll" },
-    { id: "stew", name: "Trail Stew", price: 9, note: "Restores 60 stamina", icon: "scroll" },
-    { id: "tea", name: "Crystal Tea", price: 7, note: "Faster mining for 5 minutes", icon: "crystal" },
-  ],
-};
-const TASKS: Task[] = [
-  { id: "ore", title: "Copper for the forge", detail: "Bring 10 copper ore to the Tool Shop.", reward: 25, goal: 10, place: "Crystal Mine" },
-  { id: "trout", title: "Fresh catch", detail: "Catch 3 river trout for the fish stall.", reward: 18, goal: 3, place: "Fishing Dock" },
-  { id: "wheat", title: "Sunwheat harvest", detail: "Harvest 12 sunwheat for the bakery shelf.", reward: 15, goal: 12, place: "Sunfield Farm" },
-  { id: "geode", title: "Heartstone shard", detail: "Crack a geode and return a crystal shard to the Town Hall.", reward: 40, goal: 1, place: "Crystal Mine" },
-];
-const EXITS: Record<string, { title: string; body: string; tool: string }> = {
-  exit_mine: { title: "Crystal Mine", body: "The north trail climbs to the mine mouth. Copper, quartz and rare geodes wait in the lower tunnels.", tool: "Pickaxe" },
-  exit_dock: { title: "Fishing Dock", body: "West along Dockside Road to the river pier. Trout bite at sunrise and carp after dusk.", tool: "Rod" },
-  exit_farm: { title: "Sunfield Farm", body: "East past the stone gate to the open fields. Plots, orchards and the sunwheat terraces.", tool: "Rake" },
-};
+type Bag = Partial<Record<ItemId, number>>;
+interface Plot { state: "grass" | "tilled" | "growing" | "ripe"; crop?: "wheat" | "carrot"; at?: number }
+interface TaskState { accepted: boolean; progress: number; done: boolean }
+interface Save {
+  gold: number; rush: number; bag: Bag; storage: Bag; tools: Record<ToolId, ToolState>; active: ToolId; tasks: Record<string, TaskState>;
+  plots: Plot[]; flags: { mayor: boolean; board: boolean; travelled: boolean; sold: boolean }; earned: number; restAt: number;
+}
+const freshSave = (starter: number): Save => ({
+  gold: 40, rush: 0, bag: { seed_wheat: 5, bait: 2 }, storage: {},
+  tools: { pickaxe: { id: "pickaxe", tier: 0, dur: MAX_DUR[0] }, rod: { id: "rod", tier: 0, dur: MAX_DUR[0] }, hoe: { id: "hoe", tier: 0, dur: MAX_DUR[0] } },
+  active: starter === 1 ? "pickaxe" : starter === 2 ? "rod" : "hoe", tasks: {}, plots: Array.from({ length: 18 }, () => ({ state: "grass" as const })),
+  flags: { mayor: false, board: false, travelled: false, sold: false }, earned: 0, restAt: 0,
+});
+const TITLES: Record<string, string> = { dock: "Fishing Dock", mine: "Crystal Mine", farm: "Sunfield Farm", city: "Crystal Hollow" };
+const ORE_HP: Record<string, number> = { copper: 3, iron: 5, quartz: 4, crystal: 6, violet: 6 };
+const GROW = { wheat: 40, carrot: 70 };
+const bagCount = (b: Bag) => Object.values(b).reduce((n, v) => n + (v ?? 0), 0);
 
-function Icon({ name, size = 24 }: { name: string; size?: number }) {
+function Icon({ name, size = 20, className = "" }: { name: string; size?: number; className?: string }) {
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={"/city/icons/" + name + ".png"} width={size} height={size} alt="" className="pixelated" draggable={false} />;
+  return <img src={"/city/v3/icons/" + name + ".png"} width={size} height={size} alt="" className={"pixelated inline-block " + className} draggable={false} />;
 }
 
 export default function CityGame() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<CityEngine | null>(null);
-  const [hud, setHud] = useState<HudState>({ zone: "Town Hall Plaza", tileX: 32, tileY: 21, prompt: null, online: 9 });
+  const [phase, setPhase] = useState<"loading" | "onboarding" | "playing">("loading");
   const [ready, setReady] = useState(false);
-  const [gold, setGold] = useState(120);
-  const [tools, setTools] = useState<Tool[]>([
-    { id: "pickaxe", name: "Pickaxe", key: "1", dur: 62 },
-    { id: "rod", name: "Rod", key: "2", dur: 80 },
-    { id: "rake", name: "Rake", key: "3", dur: 45 },
-  ]);
-  const [active, setActive] = useState<ToolId>("pickaxe");
-  const [bag, setBag] = useState<Record<string, number>>({});
-  const [obj, setObj] = useState({ hall: false, board: false, buy: false, mine: false });
-  const [tracked, setTracked] = useState<string[]>([]);
-  const [modal, setModal] = useState<Interact | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-  const [shopTab, setShopTab] = useState<"tools" | "food">("tools");
-  const [cityName, setCityName] = useState("Crystal Hollow");
-  const [hideHud, setHideHud] = useState(false);
-  const [progress, setProgress] = useState(0.04);
-  const [started, setStarted] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const [small, setSmall] = useState(false);
-  const [showObj, setShowObj] = useState(false);
-  const [pr, setPr] = useState<{ x: number; y: number; w: number; h: number; below: boolean } | null>(null);
+  const [progress, setProgress] = useState(0.04);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [save, setSave] = useState<Save>(() => freshSave(1));
+  const saveRef = useRef(save); saveRef.current = save;
+  const profileRef = useRef(profile); profileRef.current = profile;
+  const [hud, setHud] = useState<HudState>({ scene: "city", zone: "Town Hall Plaza", tileX: 48, tileY: 31, prompt: null });
+  const [dlg, setDlg] = useState<{ id: string; build: (s: Save) => DialogueData } | null>(null);
+  const [fade, setFade] = useState(false);
+  const [title, setTitle] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [pr, setPr] = useState<{ x: number; y: number } | null>(null);
+  const [fishing, setFishing] = useState<{ stage: "wait" | "bite" | "reel"; fish: ItemId } | null>(null);
+  const [bagOpen, setBagOpen] = useState(false);
+  const [storeOpen, setStoreOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [objOpen, setObjOpen] = useState(true);
+  const [muted, setMuted] = useState(false);
+  const [portraitTouch, setPortraitTouch] = useState(false);
+  const [coarse, setCoarse] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const nodes = useRef<Record<string, { hp: number; max: number; ore: string; respawn: number }>>({});
+  const portraits = useRef<Record<string, string>>({});
+  const biteTimer = useRef<number>(0);
 
-  const play = useCallback(() => {
-    setLeaving(true);
-    window.setTimeout(() => setStarted(true), 650);
+  // ------------------------------------------------------------------ persistence
+  useEffect(() => {
+    try {
+      const p = localStorage.getItem(PROFILE_KEY); if (p) setProfile(JSON.parse(p));
+      const s = localStorage.getItem(SAVE_KEY); if (s) setSave({ ...freshSave(1), ...JSON.parse(s) });
+      setMuted(localStorage.getItem("crystalrush.muted") === "1");
+    } catch { /* first visit */ }
+  }, []);
+  useEffect(() => { if (phase === "playing") try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* storage full or blocked */ } }, [save, phase]);
+  useEffect(() => { sfx.setMuted(muted); try { localStorage.setItem("crystalrush.muted", muted ? "1" : "0"); } catch { /* ignore */ } }, [muted]);
+
+  const say = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast((t) => (t === m ? null : t)), 2400); }, []);
+  const upd = useCallback((f: (s: Save) => Save) => setSave((s) => f(s)), []);
+  const addItem = useCallback((id: ItemId, n: number) => {
+    upd((s) => {
+      const bag = { ...s.bag, [id]: (s.bag[id] ?? 0) + n };
+      const tasks = { ...s.tasks };
+      for (const t of TASKS) { const ts = tasks[t.id]; if (ts?.accepted && !ts.done && t.counts.includes(id)) tasks[t.id] = { ...ts, progress: Math.min(t.goal, ts.progress + n) }; }
+      return { ...s, bag, tasks };
+    });
+  }, [upd]);
+  const wear = useCallback((tool: ToolId, n: number) => upd((s) => ({ ...s, active: tool, tools: { ...s.tools, [tool]: { ...s.tools[tool], dur: Math.max(0, s.tools[tool].dur - n) } } })), [upd]);
+
+  // ------------------------------------------------------------------ portraits
+  const portraitOf = useCallback((sheetKey: string) => {
+    if (portraits.current[sheetKey]) return portraits.current[sheetKey];
+    const e = engineRef.current; const sh = sheetKey === "player" ? (e?.player.sheet as HTMLCanvasElement) : e?.folkSheets[sheetKey];
+    if (!sh) return null;
+    const url = portrait(sh, 4).toDataURL(); portraits.current[sheetKey] = url; return url;
   }, []);
 
-  const say = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast((t) => (t === m ? null : t)), 2200); }, []);
-
-  const open = useCallback((i: Interact) => {
-    setModal(i);
-    if (i.kind === "townhall") setObj((o) => ({ ...o, hall: true }));
-    if (i.kind === "board") setObj((o) => ({ ...o, board: true }));
-    if (i.id === "exit_mine") setObj((o) => ({ ...o, mine: true }));
+  // ------------------------------------------------------------------ dialogue
+  const fill = useCallback((t: string) => {
+    const p = profileRef.current; const st = STARTERS.find((s) => s.id === p?.starter);
+    return t.replace(/\{name\}/g, p?.name ?? "friend").replace(/\{role\}/g, (st?.name ?? "settler").toLowerCase());
   }, []);
+  const closeDlg = useCallback(() => { setDlg(null); engineRef.current?.unfocus(); }, []);
+  const talkTo = useCallback((id: string, build: (s: Save) => Omit<DialogueData, "key" | "name" | "title" | "portrait">, focusNpc = true) => {
+    const e = engineRef.current; if (!e) return;
+    const sp = SPEAKERS[id] ?? { name: "Gates", title: "Crystal Arena", sheet: "usher" };
+    const npc = e.npcs.find((n) => n.id === id);
+    if (npc && focusNpc) e.focusOn((npc.x + e.player.x) / 2, (npc.y + e.player.y) / 2 - 30);
+    else e.focusOn(e.player.x, e.player.y - 40);
+    const por = id === "pitch" ? null : portraitOf(sp.sheet);
+    setDlg({ id, build: (s) => ({ key: id, name: sp.name, title: sp.title, portrait: por, ...build(s), pages: build(s).pages.map(fill) }) });
+    sfx.tick();
+  }, [portraitOf, fill]);
 
+  const sellAll = useCallback(() => {
+    const s = saveRef.current; let total = 0; const bag: Bag = { ...s.bag };
+    for (const [k, v] of Object.entries(s.bag) as [ItemId, number][]) { const it = ITEMS[k]; if (v && ["fish", "ore", "crop"].includes(it.kind)) { total += it.sell * v; delete bag[k]; } }
+    if (!total) { sfx.error(); return; }
+    upd((q) => ({ ...q, bag, gold: q.gold + total, earned: q.earned + total, flags: { ...q.flags, sold: true } }));
+    sfx.coin(); say("+" + total + " Gems");
+  }, [upd, say]);
+  const buy = useCallback((id: ItemId, n: number) => {
+    const price = (ITEMS[id].buy ?? 0) * n;
+    if (saveRef.current.gold < price) { sfx.error(); say("Not enough Gems"); return; }
+    upd((q) => ({ ...q, gold: q.gold - price, bag: { ...q.bag, [id]: (q.bag[id] ?? 0) + n } })); sfx.coin();
+  }, [upd, say]);
+
+  const openTalk = useCallback((id: string) => {
+    if (id === "mayor") { upd((s) => ({ ...s, flags: { ...s.flags, mayor: true } })); talkTo(id, () => ({ pages: LINES.mayor })); return; }
+    if (id === "zara") {
+      upd((s) => ({ ...s, flags: { ...s.flags, board: true } }));
+      talkTo(id, (s) => ({
+        pages: LINES.zara,
+        choices: [
+          ...TASKS.map((t): Choice => {
+            const ts = s.tasks[t.id];
+            if (ts?.done) return { label: t.title, sub: "Completed", disabled: true, onPick: () => undefined, keep: true };
+            if (ts?.accepted && ts.progress >= t.goal) return { label: "Turn in: " + t.title, sub: "+" + t.reward + " Gems", primary: true, keep: true,
+              onPick: () => { upd((q) => ({ ...q, gold: q.gold + t.reward, earned: q.earned + t.reward, tasks: { ...q.tasks, [t.id]: { ...q.tasks[t.id], done: true } } })); sfx.fanfare(); say("Task complete: +" + t.reward + " Gems"); } };
+            if (ts?.accepted) return { label: t.title, sub: ts.progress + " / " + t.goal + " at the " + t.place, disabled: true, onPick: () => undefined, keep: true };
+            return { label: "Take: " + t.title, sub: t.detail + " Pays " + t.reward, keep: true, onPick: () => { upd((q) => ({ ...q, tasks: { ...q.tasks, [t.id]: { accepted: true, progress: 0, done: false } } })); say("Task taken: " + t.title); } };
+          }),
+        ],
+      }));
+      return;
+    }
+    if (id === "mira") {
+      talkTo(id, (s) => {
+        let total = 0; for (const [k, v] of Object.entries(s.bag) as [ItemId, number][]) if (v && ["fish", "ore", "crop"].includes(ITEMS[k].kind)) total += ITEMS[k].sell * v;
+        return { pages: LINES.mira, choices: [
+          { label: total ? "Sell fish, ore and crops" : "Nothing to sell yet", sub: total ? "+" + total + " Gems" : "Catch, mine or grow something first", primary: !!total, disabled: !total, keep: true, onPick: sellAll },
+          { label: "Buy 5 Sunwheat Seeds", sub: "10 Gems", keep: true, disabled: s.gold < 10, onPick: () => buy("seed_wheat", 5) },
+          { label: "Buy 3 Carrot Seeds", sub: "12 Gems", keep: true, disabled: s.gold < 12, onPick: () => buy("seed_carrot", 3) },
+          { label: "Buy 3 Glow Bait", sub: "9 Gems", keep: true, disabled: s.gold < 9, onPick: () => buy("bait", 3) },
+        ] };
+      });
+      return;
+    }
+    if (id === "garo") {
+      talkTo(id, (s) => {
+        const tools = Object.values(s.tools);
+        const rep = tools.reduce((n, t) => n + repairCost(t), 0);
+        const ch: Choice[] = [{ label: rep ? "Repair all tools" : "Tools are in top shape", sub: rep ? rep + " Gems" : "Come back after some work", primary: rep > 0, disabled: !rep || s.gold < rep, keep: true,
+          onPick: () => { upd((q) => ({ ...q, gold: q.gold - rep, tools: Object.fromEntries(Object.entries(q.tools).map(([k, t]) => [k, { ...t, dur: MAX_DUR[t.tier] }])) as Save["tools"] })); sfx.hit(); say("Tools repaired"); } }];
+        for (const t of tools) {
+          if (t.tier >= 2) { ch.push({ label: TOOL_NAMES[t.id][2], sub: "Fully upgraded", disabled: true, keep: true, onPick: () => undefined }); continue; }
+          const u = UPGRADE[t.tier]; const shards = s.bag.shard ?? 0;
+          ch.push({ label: "Upgrade to " + TOOL_NAMES[t.id][t.tier + 1], sub: u.gold + " Gems" + (u.shards ? " + " + u.shards + " Crystal Shards" : ""), keep: true, disabled: s.gold < u.gold || shards < u.shards,
+            onPick: () => { upd((q) => ({ ...q, gold: q.gold - u.gold, bag: { ...q.bag, shard: (q.bag.shard ?? 0) - u.shards }, tools: { ...q.tools, [t.id]: { id: t.id, tier: t.tier + 1, dur: MAX_DUR[t.tier + 1] } } })); sfx.fanfare(); say(TOOL_NAMES[t.id][t.tier + 1] + " forged"); } });
+        }
+        return { pages: LINES.garo, choices: ch };
+      });
+      return;
+    }
+    if (id === "ines") {
+      talkTo(id, (s) => {
+        const n = s.bag.shard ?? 0;
+        return { pages: n ? LINES.ines : [...LINES.ines, ...LINES.exchange_none], choices: n ? [{ label: "Sell " + n + " Crystal Shard" + (n > 1 ? "s" : ""), sub: "+" + n * 45 + " Gems", primary: true, keep: true,
+          onPick: () => { upd((q) => ({ ...q, gold: q.gold + (q.bag.shard ?? 0) * 45, earned: q.earned + (q.bag.shard ?? 0) * 45, bag: { ...q.bag, shard: 0 } })); sfx.coin(); say("Shards sold"); } }] : undefined };
+      });
+      return;
+    }
+    if (id === "tam") { talkTo(id, (s) => ({ pages: [...LINES.tam, "This week: [[" + s.earned + " Gems]] earned. Settlers above 500 make the champions wall."] })); return; }
+    talkTo(id, () => ({ pages: LINES[id] ?? ["..."] }), id !== "pitch");
+  }, [talkTo, upd, sellAll, buy, say]);
+
+  // ------------------------------------------------------------------ travel
+  const travel = useCallback(async (to: string, at?: [number, number] | null, face?: Dir) => {
+    const e = engineRef.current; if (!e || busy) return;
+    setBusy(true); e.paused = true; setFade(true); sfx.door();
+    await new Promise((r) => window.setTimeout(r, 320));
+    await e.loadScene(to, at ?? null, face ?? (to === "city" ? "down" : "up"));
+    if (to === "mine") {
+      const now = Date.now();
+      for (const it of e.scene.interact) if (it.kind === "node") {
+        const ore = (it as Interact & { ore: string }).ore; const n = nodes.current[it.id];
+        if (!n || n.ore !== ore) nodes.current[it.id] = { hp: ORE_HP[ore], max: ORE_HP[ore], ore, respawn: 0 };
+        const st = nodes.current[it.id]; if (st.hp <= 0 && st.respawn > now) e.setSprite(it.id, "ore_rubble"); else { st.hp = st.max; e.setSprite(it.id, "ore_" + ore); }
+      }
+    }
+    if (["dock", "mine", "farm"].includes(to)) { upd((s) => ({ ...s, flags: { ...s.flags, travelled: true } })); setTitle(TITLES[to]); sfx.travel(); window.setTimeout(() => setTitle(null), 1700); }
+    setFade(false); e.paused = false; setBusy(false);
+  }, [busy, upd]);
+
+  // ------------------------------------------------------------------ farm
+  const plotSprite = useCallback((p: Plot) => {
+    if (p.state === "grass") return "plot_grass"; if (p.state === "tilled") return "plot_tilled"; if (p.state === "ripe") return "plot_ripe_" + p.crop;
+    const st = STARTERS.find((s) => s.id === profileRef.current?.starter); const dur = GROW[p.crop ?? "wheat"] * (st?.id === 3 ? 0.7 : 1) * 1000;
+    const f = (Date.now() - (p.at ?? 0)) / dur; return f < 0.33 ? "plot_seeded" : f < 0.66 ? "plot_sprout" : "plot_grow_" + p.crop;
+  }, []);
+  useEffect(() => {
+    if (phase !== "playing") return;
+    const id = window.setInterval(() => {
+      const e = engineRef.current; if (!e?.scene) return;
+      const now = Date.now();
+      if (e.scene.id === "farm") {
+        const st = STARTERS.find((s) => s.id === profileRef.current?.starter);
+        let changed = false; const plots = saveRef.current.plots.map((p) => {
+          if (p.state === "growing" && now - (p.at ?? 0) >= GROW[p.crop ?? "wheat"] * (st?.id === 3 ? 0.7 : 1) * 1000) { changed = true; return { ...p, state: "ripe" as const }; }
+          return p;
+        });
+        if (changed) upd((s) => ({ ...s, plots }));
+        plots.forEach((p, i) => e.setSprite("plot_" + i, plotSprite(p)));
+      }
+      if (e.scene.id === "mine") for (const [nid, n] of Object.entries(nodes.current)) if (n.hp <= 0 && n.respawn <= now) { n.hp = n.max; e.setSprite(nid, "ore_" + n.ore); const o = e.objById(nid); if (o) e.burst(o.x, o.y - 14, "dust", 10); }
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [phase, upd, plotSprite]);
+
+  // ------------------------------------------------------------------ interactions
+  const onInteract = useCallback((it: Interact) => {
+    const e = engineRef.current; if (!e || busy) return;
+    const s = saveRef.current; const st = STARTERS.find((q) => q.id === profileRef.current?.starter);
+    if (it.kind === "door" || it.kind === "travel") { void travel(it.to ?? "city", it.at ?? null, it.face); return; }
+    if (it.kind === "talk") { openTalk(it.npc ?? "zara"); return; }
+    if (it.kind === "bed") {
+      const now = Date.now();
+      if (now - s.restAt < 120000) { talkTo("pitch", () => ({ pages: ["You are not tired yet. Go and gather something first."] }), false); return; }
+      upd((q) => ({ ...q, restAt: now, tools: Object.fromEntries(Object.entries(q.tools).map(([k, t]) => [k, { ...t, dur: Math.min(MAX_DUR[t.tier], t.dur + 10) }])) as Save["tools"] }));
+      setFade(true); window.setTimeout(() => setFade(false), 700); say("Rested. Tools tidied up: +10 durability"); return;
+    }
+    if (it.kind === "chest") {
+      talkTo("pitch", (q) => ({ pages: ["Your storage chest holds [[" + bagCount(q.storage) + "]] items. Your bag holds [[" + bagCount(q.bag) + "]]."], choices: [
+        { label: "Store everything", sub: "Keep seeds and bait in the bag", keep: true, disabled: !bagCount(q.bag), onPick: () => upd((z) => { const storage = { ...z.storage }; const bag: Bag = {}; for (const [k, v] of Object.entries(z.bag) as [ItemId, number][]) { if (ITEMS[k].kind === "seed" || ITEMS[k].kind === "bait") bag[k] = v; else storage[k] = (storage[k] ?? 0) + v; } return { ...z, bag, storage }; }) },
+        { label: "Take everything", keep: true, disabled: !bagCount(q.storage), onPick: () => upd((z) => { const bag = { ...z.bag }; for (const [k, v] of Object.entries(z.storage) as [ItemId, number][]) bag[k] = (bag[k] ?? 0) + v; return { ...z, bag, storage: {} }; }) },
+      ] }), false);
+      return;
+    }
+    if (it.kind === "node") {
+      const n = nodes.current[it.id]; const o = e.objById(it.id); if (!n || !o) return;
+      if (n.hp <= 0) { e.float(o.x, o.y - 40, "Grows back soon", "#d4fcff"); return; }
+      const tool = s.tools.pickaxe;
+      if (tool.dur <= 0) { sfx.error(); say("Your pickaxe is broken. Smith Garo can repair it."); return; }
+      e.player.dir = o.y - 8 < e.player.y - 4 ? (Math.abs(o.x - e.player.x) > 20 ? (o.x < e.player.x ? "left" : "right") : "up") : "down";
+      sfx.swing();
+      e.playAction("mine", () => {
+        const dmg = (tool.tier + 1) * (st?.id === 1 ? 1.25 : 1);
+        n.hp -= dmg; wear("pickaxe", 1);
+        e.shake(n.hp <= 0 ? 5 : 3, 0.16); e.burst(o.x, o.y - 16, n.ore === "crystal" || n.ore === "violet" ? "crystal" : "spark", 10); sfx.hit();
+        e.hpBar(it.id, o.x, o.y - 48, Math.max(0, n.hp / n.max));
+        if (n.hp <= 0) {
+          n.respawn = Date.now() + 30000; e.setSprite(it.id, "ore_rubble"); sfx.crack(); e.burst(o.x, o.y - 18, "crystal", 22); e.shake(6, 0.25);
+          const drops: [ItemId, number][] = n.ore === "copper" ? [["copper", 2 + (Math.random() < 0.5 ? 1 : 0)]] : n.ore === "iron" ? [["iron", 2]] : n.ore === "quartz" ? [["quartz", 1 + (Math.random() < 0.4 ? 1 : 0)]]
+            : [["shard", 1 + (Math.random() < (st?.id === 1 ? 0.5 : 0.25) ? 1 : 0)], ["quartz", 1]];
+          drops.forEach(([k, v], i) => { addItem(k, v); window.setTimeout(() => e.float(o.x, o.y - 50 - i * 14, "+" + v + " " + ITEMS[k].name, k === "shard" ? "#72e6f4" : "#ffe48a"), i * 160); });
+        }
+      });
+      return;
+    }
+    if (it.kind === "plot") {
+      const idx = Number(it.id.split("_")[1]); const p = s.plots[idx]; const o = e.objById(it.id); if (!o) return;
+      const tool = s.tools.hoe;
+      e.player.dir = o.x < e.player.x - 12 ? "left" : o.x > e.player.x + 12 ? "right" : o.y - 16 < e.player.y ? "up" : "down";
+      if (p.state === "grass") {
+        if (tool.dur <= 0) { sfx.error(); say("Your hoe is broken. Smith Garo can repair it."); return; }
+        e.playAction("farm", () => { wear("hoe", 1); sfx.dig(); e.burst(o.x, o.y - 12, "dust", 12); e.shake(2, 0.1); upd((q) => { const plots = [...q.plots]; plots[idx] = { state: "tilled" }; return { ...q, plots }; }); e.setSprite(it.id, "plot_tilled"); });
+        return;
+      }
+      if (p.state === "tilled") {
+        const crop = (s.bag.seed_wheat ?? 0) > 0 ? "wheat" : (s.bag.seed_carrot ?? 0) > 0 ? "carrot" : null;
+        if (!crop) { sfx.error(); e.float(o.x, o.y - 40, "No seeds", "#ffb7c8"); say("Out of seeds. Mira sells them at the Supermarket."); return; }
+        const key = crop === "wheat" ? "seed_wheat" : "seed_carrot";
+        upd((q) => { const plots = [...q.plots]; plots[idx] = { state: "growing", crop, at: Date.now() }; return { ...q, plots, bag: { ...q.bag, [key]: (q.bag[key] ?? 0) - 1 } }; });
+        e.setSprite(it.id, "plot_seeded"); e.burst(o.x, o.y - 10, "leaf", 6); sfx.tick(); e.float(o.x, o.y - 40, "Planted " + (crop === "wheat" ? "sunwheat" : "carrots"), "#c8f0a0");
+        return;
+      }
+      if (p.state === "growing") {
+        const dur = GROW[p.crop ?? "wheat"] * (st?.id === 3 ? 0.7 : 1); const left = Math.max(1, Math.ceil(dur - (Date.now() - (p.at ?? 0)) / 1000));
+        e.float(o.x, o.y - 40, "Ripe in " + left + "s", "#c8f0a0"); return;
+      }
+      if (p.state === "ripe") {
+        e.playAction("farm", () => {
+          const crop = p.crop ?? "wheat"; const n = (crop === "wheat" ? 3 : 2) + (st?.id === 3 ? 1 : 0) + s.tools.hoe.tier;
+          wear("hoe", 1); addItem(crop, n); sfx.harvest(); e.burst(o.x, o.y - 18, "leaf", 16); e.burst(o.x, o.y - 18, "gold", 6);
+          upd((q) => { const plots = [...q.plots]; plots[idx] = { state: "tilled" }; return { ...q, plots }; }); e.setSprite(it.id, "plot_tilled");
+          e.float(o.x, o.y - 46, "+" + n + " " + ITEMS[crop].name, "#ffe48a");
+        });
+      }
+      return;
+    }
+    if (it.kind === "fish") {
+      if (fishing) return;
+      const tool = s.tools.rod;
+      if (tool.dur <= 0) { sfx.error(); say("Your rod is broken. Smith Garo can repair it."); return; }
+      const spot = (it as Interact & { spot: [number, number] }).spot;
+      e.player.dir = spot[1] > e.player.y + 10 ? "down" : spot[0] > e.player.x ? "right" : "left";
+      const useBait = (s.bag.bait ?? 0) > 0;
+      const roll = Math.random() + (useBait ? 0.12 : 0) + (st?.id === 2 ? 0.08 : 0) + tool.tier * 0.05;
+      const fish: ItemId = roll > 1.02 ? "koi" : roll > 0.8 ? "sunfish" : roll > 0.5 ? "carp" : "trout";
+      sfx.cast(); e.paused = true;
+      e.playAction("fish", () => {
+        wear("rod", 2); if (useBait) upd((q) => ({ ...q, bag: { ...q.bag, bait: (q.bag.bait ?? 1) - 1 } }));
+        e.bobber = { x: spot[0], y: spot[1], t: 0, bite: false }; e.burst(spot[0], spot[1], "splash", 8); sfx.splash();
+        setFishing({ stage: "wait", fish });
+        const wait = (useBait ? 1200 : 2200) + Math.random() * (st?.id === 2 ? 1500 : 2500);
+        biteTimer.current = window.setTimeout(() => {
+          if (!e.bobber) return; e.bobber.bite = true; sfx.bite(); e.burst(spot[0], spot[1], "splash", 6); e.float(spot[0], spot[1] - 24, "!", "#ffe48a");
+          setFishing({ stage: "bite", fish });
+          biteTimer.current = window.setTimeout(() => {
+            e.bobber = null; e.paused = false; setFishing(null); sfx.lose(); say("It slipped away. Try again!");
+          }, 1300);
+        }, wait);
+      });
+      return;
+    }
+  }, [busy, travel, openTalk, talkTo, upd, say, wear, addItem, fishing]);
+  const onInteractRef = useRef(onInteract); onInteractRef.current = onInteract;
+
+  const hook = useCallback(() => {
+    const e = engineRef.current; if (!e || fishing?.stage !== "bite") return;
+    window.clearTimeout(biteTimer.current); setFishing({ ...fishing, stage: "reel" });
+  }, [fishing]);
+  const reelDone = useCallback((ok: boolean) => {
+    const e = engineRef.current; if (!e) return;
+    const f = fishing?.fish ?? "trout"; const b = e.bobber;
+    e.bobber = null; e.paused = false; setFishing(null);
+    if (ok) { addItem(f, 1); if (b) { e.burst(b.x, b.y, "splash", 14); e.float(e.player.x, e.player.y - 70, "+1 " + ITEMS[f].name, f === "koi" ? "#72e6f4" : "#ffe48a"); } e.shake(2, 0.12); }
+    else say("The line went slack. It got away.");
+  }, [fishing, addItem, say]);
+
+  // ------------------------------------------------------------------ engine boot
   useEffect(() => {
     const cv = canvasRef.current; if (!cv) return;
-    const q = new URLSearchParams(window.location.search);
-    const at = q.get("at")?.split(",").map(Number);
-    const face = q.get("face") as "down" | "up" | "left" | "right" | null;
-    if (q.get("hud") === "0") setHideHud(true);
-    const smallScreen = window.innerWidth < 700 || window.innerHeight < 520;
-    setSmall(smallScreen);
     const eng = new CityEngine(cv, {
-      onProgress: (d, t) => setProgress(0.08 + 0.92 * (d / Math.max(1, t))),
-      onHud: (h) => { setHud(h); if (h.zone === "Mine Trail") setObj((o) => (o.mine ? o : { ...o, mine: true })); },
-      onInteract: open,
-      at: at && at.length === 2 && at.every((n) => Number.isFinite(n)) ? [at[0], at[1]] : null,
-      zoom: Number(q.get("zoom")) || (smallScreen ? 1 : 2), face,
+      onProgress: (d, t) => setProgress(0.06 + 0.94 * (d / Math.max(1, t))),
+      onHud: (h) => setHud(h),
+      onInteract: (i) => onInteractRef.current(i),
     });
     engineRef.current = eng;
-    const fit = () => eng.resize(window.innerWidth, window.innerHeight, Math.min(3, window.devicePixelRatio || 1));
-    fit(); window.addEventListener("resize", fit);
-    let alive = true;
-    const t0 = performance.now();
-    eng.load().then(() => {
-      if (!alive) return;
-      setCityName(eng.map.city); eng.start();
-      // keep the loading screen on screen long enough to read, even when assets come from cache
-      const wait = Math.max(0, 1400 - (performance.now() - t0));
-      window.setTimeout(() => { if (!alive) return; setProgress(1); setReady(true); if (q.get("autostart") === "1") { setStarted(true); setLeaving(true); } }, wait);
-      new Image().src = "/city/keyart_v6.jpg";
-    });
     (window as unknown as { __city: CityEngine }).__city = eng;
-    return () => { alive = false; eng.stop(); window.removeEventListener("resize", fit); };
-  }, [open]);
+    const fit = () => {
+      eng.resize(window.innerWidth, window.innerHeight, Math.min(3, window.devicePixelRatio || 1));
+      const c = window.matchMedia("(pointer: coarse)").matches; setCoarse(c);
+      setPortraitTouch(c && window.innerHeight > window.innerWidth);
+    };
+    fit(); window.addEventListener("resize", fit); window.addEventListener("orientationchange", fit);
+    let alive = true; const t0 = performance.now();
+    eng.preload(SCENES).then(() => {
+      if (!alive) return;
+      eng.start();
+      const wait = Math.max(0, 1200 - (performance.now() - t0));
+      window.setTimeout(() => { if (alive) { setProgress(1); setReady(true); } }, wait);
+    });
+    return () => { alive = false; eng.stop(); window.removeEventListener("resize", fit); window.removeEventListener("orientationchange", fit); };
+  }, []);
 
-  useEffect(() => { const e = engineRef.current; if (e) { e.paused = !!modal || !started; if (modal || !started) e.keys.clear(); } }, [modal, started, ready]);
+  useEffect(() => { const e = engineRef.current; if (e) { e.paused = !!dlg || phase !== "playing" || bagOpen || storeOpen || menuOpen || portraitTouch || !!fishing || busy; if (e.paused) e.keys.clear(); } }, [dlg, phase, bagOpen, storeOpen, menuOpen, portraitTouch, fishing, busy]);
+  useEffect(() => { if (dlg && !engineRef.current?.focus) { /* focus set by talkTo */ } }, [dlg]);
 
-  // prompt pill position (drawn in React so it can be tapped on touch screens)
+  // prompt pill position (React draws it so it can be tapped on touch screens)
   useEffect(() => {
     let raf = 0, last = "";
     const tick = () => {
-      const e = engineRef.current;
-      const r = e && started ? e.promptRect() : null;
-      const k = r ? [r.x, r.y, r.w, e?.prompt?.id].join(",") : "";
-      if (k !== last) { last = k; setPr(r && e?.prompt ? { ...r } : null); }
+      const e = engineRef.current; const r = e && phase === "playing" && !dlg && !fishing ? e.promptRect() : null;
+      const k = r ? Math.round(r.x) + "," + Math.round(r.y) + e?.prompt?.id : "";
+      if (k !== last) { last = k; setPr(r); }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [started]);
+  }, [phase, dlg, fishing]);
 
+  // keyboard
   useEffect(() => {
     const down = (ev: KeyboardEvent) => {
-      const e = engineRef.current; if (!e) return;
-      if (ev.code === "Escape") { setModal(null); return; }
-      if (modal) return;
+      const e = engineRef.current; if (!e || phase !== "playing") return;
+      if ((ev.target as HTMLElement)?.tagName === "INPUT") return;
+      if (fishing?.stage === "bite" && (ev.code === "Space" || ev.code === "KeyE" || ev.code === "Enter")) { ev.preventDefault(); hook(); return; }
+      if (dlg || fishing) return;
+      if (ev.code === "Escape") { setBagOpen(false); setStoreOpen(false); setMenuOpen(false); return; }
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(ev.code)) ev.preventDefault();
-      if (ev.code === "KeyE" || ev.code === "Enter") { e.interact(); return; }
-      if (ev.code === "KeyT") { open({ id: "taskboard", kind: "board", prompt: "", x: 0, y: 0, w: 0, h: 0 }); return; }
-      if (ev.code === "KeyZ") { e.zoom = e.zoom === 2 ? 1 : 2; return; }
-      if (ev.code === "Digit1") setActive("pickaxe");
-      if (ev.code === "Digit2") setActive("rod");
-      if (ev.code === "Digit3") setActive("rake");
+      if (ev.code === "KeyI" || ev.code === "Tab") { ev.preventDefault(); setBagOpen((b) => !b); return; }
+      if (bagOpen || menuOpen) return;
+      if (ev.code === "KeyE" || ev.code === "Enter" || ev.code === "Space") { e.interact(); return; }
+      if (ev.code === "KeyZ") { e.toggleZoom(); return; }
+      if (ev.code === "Digit1") upd((s) => ({ ...s, active: "pickaxe" }));
+      if (ev.code === "Digit2") upd((s) => ({ ...s, active: "rod" }));
+      if (ev.code === "Digit3") upd((s) => ({ ...s, active: "hoe" }));
       e.key(ev.code, true);
     };
     const up = (ev: KeyboardEvent) => engineRef.current?.key(ev.code, false);
-    const blur = () => engineRef.current?.keys.clear();
-    window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur);
-    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
-  }, [modal, open]);
+    window.addEventListener("keydown", down); window.addEventListener("keyup", up);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
+  }, [phase, dlg, fishing, bagOpen, menuOpen, hook, upd]);
 
-  const buy = (it: Item) => {
-    if (gold < it.price) { say("Not enough Gold Bars"); return; }
-    setGold((g) => g - it.price);
-    if (it.tool) setTools((ts) => ts.map((t) => (t.id === it.tool ? { ...t, dur: 100 } : t)));
-    setBag((b) => ({ ...b, [it.id]: (b[it.id] ?? 0) + 1 }));
-    setObj((o) => ({ ...o, buy: true }));
-    say(it.name + " added to your pack");
-  };
-  const repair = (t: Tool) => {
-    const cost = Math.ceil((100 - t.dur) / 5);
-    if (!cost) { say(t.name + " is already in top shape"); return; }
-    if (gold < cost) { say("Not enough Gold Bars"); return; }
-    setGold((g) => g - cost); setTools((ts) => ts.map((x) => (x.id === t.id ? { ...x, dur: 100 } : x)));
-    say(t.name + " restored to full durability");
-  };
+  // ------------------------------------------------------------------ start flows
+  const tryLandscape = useCallback(async () => {
+    if (!window.matchMedia("(pointer: coarse)").matches) return;
+    try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI: "hide" }); } catch { /* not allowed here */ }
+    try { const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }; if (o?.lock) await o.lock("landscape"); } catch { /* iOS ignores the lock; the rotate screen covers it */ }
+  }, []);
+  const enterCity = useCallback(async (p: Profile, intro: boolean) => {
+    const e = engineRef.current; if (!e) return;
+    await e.setPlayer(p.look, p.name);
+    portraits.current = {};
+    await e.loadScene("city", PLAZA, "up");
+    setLeaving(true); setPhase("playing");
+    window.setTimeout(() => setLeaving(false), 700);
+    if (intro) {
+      const mayor: Actor = { name: "Mayor Hollis", sheet: e.folkSheets.mayor, x: PLAZA[0] + 36, y: PLAZA[1] - 56, dir: "down", moving: false, anim: 0, path: [], routeIdx: 0, idle: 99, idleFor: 99, id: "mayor_intro" };
+      e.npcs.push(mayor); e.player.dir = "up";
+      window.setTimeout(() => {
+        e.focusOn(PLAZA[0] + 18, PLAZA[1] - 60);
+        const por = portraitOf("mayor");
+        setDlg({ id: "intro", build: () => ({ key: "intro", name: "Mayor Hollis", title: "Mayor of Crystal Hollow", portrait: por, pages: LINES.intro.map(fill),
+          onDone: () => { mayor.path = e.findPath(mayor.x, mayor.y, PLAZA[0], 920); window.setTimeout(() => { e.npcs = e.npcs.filter((n) => n !== mayor); }, 2600); } }) });
+      }, 900);
+    } else say("Welcome back, " + p.name);
+  }, [portraitOf, fill, say]);
 
+  const onPlay = useCallback(() => { void tryLandscape(); sfx.tick(); setPhase("onboarding"); }, [tryLandscape]);
+  const onContinue = useCallback(() => { void tryLandscape(); sfx.tick(); if (profile) void enterCity(profile, false); }, [tryLandscape, profile, enterCity]);
+  const onboardDone = useCallback((p: Profile) => {
+    setProfile(p); const s = freshSave(p.starter); setSave(s);
+    try { localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch { /* storage blocked */ }
+    void enterCity(p, true);
+  }, [enterCity]);
+  const newCharacter = useCallback(() => { setMenuOpen(false); setDlg(null); setPhase("onboarding"); }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("autostart") === "1") {
+      const p: Profile = profile ?? { name: q.get("name") ?? "Ada", starter: (Number(q.get("starter")) || 1) as 1 | 2 | 3, look: STARTERS[(Number(q.get("starter")) || 1) - 1].look };
+      void (async () => {
+        await enterCity(p, false);
+        const at = q.get("at")?.split(",").map(Number); const scene = q.get("scene");
+        if (scene || at) await engineRef.current?.loadScene(scene ?? "city", at && at.length === 2 ? [at[0], at[1]] : null, (q.get("face") as Dir) ?? "down");
+        setToast(null);
+      })();
+    }
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ------------------------------------------------------------------ render
+  const dlgData = useMemo(() => (dlg ? dlg.build(save) : null), [dlg, save]);
+  const st = STARTERS.find((s) => s.id === profile?.starter);
   const objectives = [
-    { done: obj.hall, label: "Visit the Town Hall" },
-    { done: obj.board, label: "Read the Task Board" },
-    { done: obj.buy, label: "Buy a tool or supplies" },
-    { done: obj.mine, label: "Find the trail to the Mine" },
-  ];
-  const panel = "rounded-xl border border-teal-200/20 bg-[#0b2326]/60 backdrop-blur-md shadow-[0_8px_28px_rgba(0,0,0,0.35)]";
+    !save.flags.mayor && "Meet Mayor Hollis in the Town Hall",
+    !save.flags.board && "Talk to Zara at the Task Board",
+    !save.flags.travelled && "Travel to the Dock, Mine or Farm",
+    !save.flags.sold && "Sell your haul to Mira at the Supermarket",
+  ].filter(Boolean) as string[];
+  const active = TASKS.filter((t) => save.tasks[t.id]?.accepted && !save.tasks[t.id]?.done);
+  const promptLabel = hud.prompt?.prompt ?? "";
 
   return (
-    <div className="fixed inset-0 select-none overflow-hidden bg-[#1d3626] text-[#eafff8]">
-      <canvas
-        ref={canvasRef}
-        className="pixelated absolute inset-0 h-full w-full cursor-pointer"
-        onPointerDown={(ev) => { if (ev.button === 0 && !modal && started) engineRef.current?.click(ev.clientX, ev.clientY); }}
-        style={{ touchAction: "none" }}
-        onContextMenu={(ev) => ev.preventDefault()}
-      />
-      {!started && <LoadingScreen progress={progress} ready={ready} leaving={leaving} onPlay={play} />}
+    <div className="cr-root fixed inset-0 overflow-hidden bg-[#1c1830] text-white">
+      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none select-none"
+        onPointerDown={(ev) => { if (fishing?.stage === "bite") { hook(); return; } if (phase !== "playing" || dlg || fishing) return; const r = (ev.target as HTMLCanvasElement).getBoundingClientRect(); engineRef.current?.click(ev.clientX - r.left, ev.clientY - r.top); }} />
 
-      {started && pr && hud.prompt && !modal && (
-        <button
-          onPointerDown={(ev) => { ev.stopPropagation(); engineRef.current?.interact(); }}
-          className="absolute z-20 flex items-center gap-2 rounded-[10px] border-[1.5px] border-amber-200/85 bg-[#081e22]/80 pl-[7px] pr-3 text-[14px] font-semibold text-[#f2fff9] shadow-lg"
-          style={{ left: pr.x, top: pr.y, width: pr.w, height: pr.h, touchAction: "manipulation" }}
-          aria-label={hud.prompt.prompt}
-        >
-          <span className="grid h-[18px] w-5 place-items-center rounded-[5px] bg-[#f4c860] text-[12px] font-extrabold text-[#1a2a22]">{small ? "▸" : "E"}</span>
-          <span className="whitespace-nowrap">{hud.prompt.prompt}</span>
-        </button>
-      )}
-
-      {started && !hideHud && (
+      {phase === "playing" && (
         <>
-          {/* location */}
-          <div className={panel + " absolute left-2 top-2 w-[176px] px-2.5 py-1.5 sm:left-4 sm:top-4 sm:w-[272px] sm:px-4 sm:py-3"}>
-            <div className="flex items-center gap-2">
-              <Icon name="crystal" size={small ? 16 : 22} />
-              <div className="text-[14px] sm:text-[17px] font-bold leading-tight tracking-wide text-[#fff3cf]">{cityName}</div>
-            </div>
-            <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-teal-100/85 sm:mt-1 sm:text-[13px]">
-              <span>{hud.zone}</span>
-              <span className="whitespace-nowrap font-mono tabular-nums text-teal-100/70">{hud.tileX},{hud.tileY}</span>
-            </div>
-          </div>
-
-          {/* objectives */}
-          {small && (
-            <button onClick={() => setShowObj((v) => !v)} className={panel + " absolute left-2 top-[58px] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-amber-200/90"}>
-              Objectives {objectives.filter((o) => o.done).length}/{objectives.length} {showObj ? "▴" : "▾"}
-            </button>
-          )}
-          <div className={panel + " absolute left-2 top-[88px] w-[220px] px-3 py-2.5 sm:left-4 sm:top-[98px] sm:w-[272px] sm:px-4 sm:py-3 " + (small && !showObj ? "hidden" : "")}>
-            <div className="mb-2 hidden text-[11px] font-bold uppercase tracking-[0.16em] text-amber-200/90 sm:block">Objectives</div>
-            <ul className="space-y-1.5">
-              {objectives.map((o) => (
-                <li key={o.label} className="flex items-center gap-2 text-[13.5px]">
-                  <span className={"grid h-4 w-4 place-items-center rounded-[5px] border text-[10px] " + (o.done ? "border-emerald-300 bg-emerald-400/90 text-[#0b2326]" : "border-teal-100/40")}>{o.done ? "✓" : ""}</span>
-                  <span className={o.done ? "text-teal-100/50 line-through" : ""}>{o.label}</span>
-                </li>
-              ))}
-              {tracked.map((id) => (
-                <li key={id} className="flex items-center gap-2 text-[13.5px] text-amber-100">
-                  <span className="grid h-4 w-4 place-items-center rounded-[5px] border border-amber-200/60 text-[9px]">◆</span>
-                  {TASKS.find((t) => t.id === id)?.title ?? EXITS[id]?.title}
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* gold + online */}
-          <div className="absolute right-2 top-2 flex items-center gap-1.5 sm:right-4 sm:top-4 sm:gap-2">
-            <div className={panel + " hidden items-center gap-2 px-3 py-2 text-[13px] text-teal-100/85 sm:flex"}>
-              <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" /> {hud.online} in town
-            </div>
-            <div className={panel + " flex items-center gap-1.5 px-2 py-1.5 sm:gap-2.5 sm:px-3.5 sm:py-2"}>
-              <Icon name="goldbar" size={small ? 20 : 26} />
-              <div className="leading-none">
-                <div className="hidden text-[10px] font-bold uppercase tracking-[0.14em] text-amber-200/80 sm:block">Gold Bars</div>
-                <div className="text-[15px] font-extrabold tabular-nums text-[#ffe08a] sm:mt-0.5 sm:text-[19px]">{gold.toLocaleString()}</div>
+          {/* top left: place */}
+          <div className="cr-hud-tl pointer-events-none absolute left-2 top-2 z-20 flex flex-col gap-1.5 sm:left-3 sm:top-3">
+            <div className="cr-plate">
+              <Icon name={hud.scene === "city" ? "home" : hud.scene === "mine" ? "pickaxe" : hud.scene === "dock" ? "rod" : hud.scene === "farm" ? "rake" : "home"} size={18} />
+              <div className="min-w-0">
+                <div className="cr-plate-title">{TITLES[hud.scene] ?? engineRef.current?.scene?.city ?? "Crystal Hollow"}</div>
+                <div className="cr-plate-sub">{hud.zone}<span className="ml-2 opacity-60">{hud.tileX},{hud.tileY}</span></div>
               </div>
             </div>
-          </div>
-
-          {/* tools */}
-          <div className="absolute bottom-2 left-2 flex gap-1.5 sm:bottom-4 sm:left-4 sm:gap-2">
-            {tools.map((t) => (
-              <button key={t.id} onClick={() => setActive(t.id)}
-                className={panel + " relative h-[50px] w-[50px] transition sm:h-[68px] sm:w-[68px] " + (active === t.id ? "border-amber-300/90 ring-2 ring-amber-300/40" : "hover:border-teal-100/50")}>
-                <span className="absolute left-1.5 top-1 text-[10px] font-bold text-teal-100/60">{t.key}</span>
-                <span className="grid h-full place-items-center pb-2"><Icon name={t.id} size={small ? 26 : 36} /></span>
-                <span className="absolute inset-x-2 bottom-2 h-1.5 overflow-hidden rounded-full bg-black/40">
-                  <span className={"block h-full rounded-full " + (t.dur > 50 ? "bg-emerald-400" : t.dur > 25 ? "bg-amber-400" : "bg-rose-400")} style={{ width: t.dur + "%" }} />
-                </span>
-              </button>
-            ))}
-            <div className={panel + " hidden flex-col justify-center px-3 text-[12px] sm:flex"}>
-              <div className="font-semibold text-[#fff3cf]">{tools.find((t) => t.id === active)?.name}</div>
-              <div className="text-teal-100/70">{tools.find((t) => t.id === active)?.dur}% durability</div>
+            <div className={"cr-obj pointer-events-auto " + (objOpen ? "" : "closed")}>
+              <button className="cr-obj-head" onClick={() => setObjOpen((o) => !o)}><Icon name="scroll" size={14} /> <span>{active.length ? "Tasks" : "Objectives"}</span><span className="ml-auto opacity-70">{objOpen ? "-" : "+"}</span></button>
+              {objOpen && (
+                <ul>
+                  {objectives.slice(0, 2).map((o) => <li key={o}><i />{o}</li>)}
+                  {active.map((t) => { const ts = save.tasks[t.id]; return <li key={t.id} className={ts.progress >= t.goal ? "ok" : ""}><i />{t.title} <b>{ts.progress}/{t.goal}</b></li>; })}
+                  {!objectives.length && !active.length && <li><i />Take a job from Zara at the Task Board</li>}
+                </ul>
+              )}
             </div>
           </div>
-
-          {/* task board button */}
-          <button onClick={() => open({ id: "taskboard", kind: "board", prompt: "", x: 0, y: 0, w: 0, h: 0 })}
-            className={panel + " absolute bottom-2 right-2 flex items-center gap-1.5 px-2.5 py-2 text-[12px] font-semibold text-[#fff3cf] hover:border-amber-300/70 sm:bottom-4 sm:right-4 sm:gap-2.5 sm:px-4 sm:py-3 sm:text-[14px]"}>
-            <Icon name="scroll" size={small ? 18 : 24} /> <span className="sm:hidden">Tasks</span><span className="hidden sm:inline">Open Task Board</span> <span className="ml-1 hidden rounded-md bg-white/10 px-1.5 py-0.5 text-[11px] text-teal-100/80 sm:inline">T</span>
-          </button>
-
-          <div className="pointer-events-none absolute bottom-5 left-1/2 hidden -translate-x-1/2 rounded-full bg-[#0b2326]/45 px-4 py-1.5 text-[12px] text-teal-50/75 backdrop-blur-sm sm:block">
-            WASD, arrows or click to move · E to interact · Z to zoom
+          {/* top right: gold, bag, menu */}
+          <div className="cr-hud-tr absolute right-2 top-2 z-20 flex items-start gap-1.5 sm:right-3 sm:top-3">
+            <div className="cr-plate cr-gold"><Icon name="gem" size={20} /><div><div className="cr-plate-sub">{SOFT_CURRENCY}</div><div className="cr-gold-n">{save.gold}</div></div></div>
+            <div className="cr-plate cr-rush"><Icon name="rushcoin" size={20} /><div><div className="cr-plate-sub">{PREMIUM_CURRENCY}</div><div className="cr-rush-n">{save.rush ?? 0}</div></div>
+              <button className="cr-topup" aria-label={"Top up " + PREMIUM_CURRENCY} onClick={() => setStoreOpen(true)}>+</button></div>
+            <button className="cr-sq" aria-label="Bag" onClick={() => setBagOpen((b) => !b)}><Icon name="bag" size={20} />{bagCount(save.bag) > 0 && <span className="cr-badge">{bagCount(save.bag)}</span>}</button>
+            <button className="cr-sq" aria-label="Menu" onClick={() => setMenuOpen((m) => !m)}><Icon name="menu" size={18} /></button>
           </div>
+          {/* bottom left: tools */}
+          <div className="cr-hud-bl absolute bottom-2 left-2 z-20 flex items-end gap-1.5 sm:bottom-3 sm:left-3">
+            {(["pickaxe", "rod", "hoe"] as ToolId[]).map((id, i) => {
+              const t = save.tools[id]; const pct = t.dur / MAX_DUR[t.tier];
+              return (
+                <button key={id} onClick={() => upd((s) => ({ ...s, active: id }))} className={"cr-slot " + (save.active === id ? "on" : "")} aria-label={TOOL_NAMES[id][t.tier]}>
+                  <span className="cr-slot-k">{i + 1}</span>
+                  <Icon name={TOOL_ICON[id]} size={26} />
+                  <span className="cr-dur"><i style={{ width: Math.round(pct * 100) + "%", background: pct > 0.5 ? "#72e6f4" : pct > 0.2 ? "#f6c548" : "#e84e42" }} /></span>
+                </button>
+              );
+            })}
+            <div className="cr-plate cr-toolinfo hidden sm:flex"><div><div className="cr-plate-title">{TOOL_NAMES[save.active][save.tools[save.active].tier]}</div><div className="cr-plate-sub">{save.tools[save.active].dur} / {MAX_DUR[save.tools[save.active].tier]} durability</div></div></div>
+          </div>
+          {!coarse && <div className="cr-keys pointer-events-none absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 md:block">WASD or click to move · E to interact · I bag · Z zoom</div>}
         </>
       )}
 
-      {toast && (
-        <div className="absolute left-1/2 top-6 -translate-x-1/2 rounded-full border border-amber-200/40 bg-[#0b2326]/85 px-4 py-2 text-[13.5px] font-medium text-amber-50 backdrop-blur">{toast}</div>
+      {/* prompt pill near the player, tappable */}
+      {pr && promptLabel && phase === "playing" && !dlg && !fishing && (
+        <button className="cr-prompt absolute z-20" style={{ left: Math.round(pr.x), top: Math.round(pr.y) + 4 }} aria-label={promptLabel}
+          onPointerDown={(ev) => ev.stopPropagation()} onClick={() => engineRef.current?.interact()}>
+          {!coarse && <kbd>E</kbd>}<span>{promptLabel}</span>
+        </button>
       )}
 
-      {modal && (
-        <div className="absolute inset-0 grid place-items-center bg-[#04110f]/45 backdrop-blur-[2px]" onMouseDown={() => setModal(null)}>
-          <div className="w-[480px] max-w-[92vw] rounded-2xl border border-amber-200/30 bg-[#0b2326]/90 p-5 shadow-2xl backdrop-blur-md" onMouseDown={(e) => e.stopPropagation()}>
-            <Modal modal={modal} gold={gold} tab={shopTab} setTab={setShopTab} buy={buy} tools={tools} repair={repair} bag={bag}
-              tracked={tracked} track={(id) => { setTracked((t) => (t.includes(id) ? t : [...t, id])); say("Added to your objectives"); }} close={() => setModal(null)} />
+      {fishing?.stage === "bite" && <button className="cr-hook absolute left-1/2 top-[22%] z-30 -translate-x-1/2" onPointerDown={(ev) => { ev.stopPropagation(); hook(); }}>Tap to hook!</button>}
+      {fishing?.stage === "wait" && <div className="cr-plate pointer-events-none absolute left-1/2 top-[22%] z-20 -translate-x-1/2"><div className="cr-plate-title">Waiting for a bite...</div></div>}
+      {fishing?.stage === "reel" && <Fishing fish={fishing.fish} rodTier={save.tools.rod.tier} calm={st?.id === 2} onResult={reelDone} />}
+
+      {dlgData && <Dialogue d={dlgData} onClose={closeDlg} />}
+
+      {storeOpen && phase === "playing" && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[rgba(10,8,24,0.45)] p-3" onClick={() => setStoreOpen(false)}>
+          <div className="cr-panel cr-store" onClick={(e) => e.stopPropagation()}>
+            <div className="cr-ob-head"><span className="w-[56px]" /><h2 className="cr-h2">{PREMIUM_CURRENCY}</h2><button className="cr-x static" aria-label="Close" onClick={() => setStoreOpen(false)}>X</button></div>
+            <div className="cr-store-sub">Premium coins for {PREMIUM_USES.join(", ").toLowerCase()}. They become the CrystalRush token on chain. You have <b>{save.rush ?? 0}</b>.</div>
+            <div className="cr-store-grid">
+              {PREMIUM_PACKS.map((pk) => (
+                <div key={pk.id} className="cr-pack">
+                  {pk.tag && <span className="cr-pack-tag">{pk.tag}</span>}
+                  <Icon name="rushcoin" size={40} />
+                  <div className="cr-pack-n">{pk.coins.toLocaleString("en-US")}</div>
+                  <div className="cr-pack-b">{pk.bonus ? "+" + pk.bonus + " bonus" : PREMIUM_CURRENCY}</div>
+                  <button className="cr-cta cr-pack-btn" disabled={!PREMIUM_PAYMENTS_LIVE} title="Top ups open with the wallet launch">{PREMIUM_PAYMENTS_LIVE ? "Top up" : "Opens at wallet launch"}</button>
+                </div>
+              ))}
+            </div>
+            <div className="cr-hint mt-2 text-center">Top ups open when the CrystalRush wallet launches. No payment is taken and no coins are added before then.</div>
           </div>
+        </div>
+      )}
+
+      {bagOpen && phase === "playing" && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[rgba(10,8,24,0.45)] p-3" onClick={() => setBagOpen(false)}>
+          <div className="cr-panel cr-bag" onClick={(e) => e.stopPropagation()}>
+            <div className="cr-ob-head"><span className="w-[56px]" /><h2 className="cr-h2">Bag</h2><button className="cr-x static" aria-label="Close" onClick={() => setBagOpen(false)}>X</button></div>
+            <div className="cr-bag-grid">
+              {(Object.keys(ITEMS) as ItemId[]).filter((k) => (save.bag[k] ?? 0) > 0).map((k) => (
+                <div key={k} className="cr-item" title={ITEMS[k].note}>
+                  <Icon name={ITEMS[k].icon} size={32} /><span className="cr-item-n">{save.bag[k]}</span>
+                  <div className="cr-item-name">{ITEMS[k].name}</div><div className="cr-item-sub">{ITEMS[k].kind === "gem" ? "Exchange 45" : ITEMS[k].sell + " each"}</div>
+                </div>
+              ))}
+              {!bagCount(save.bag) && <div className="cr-hint col-span-full py-6 text-center">Your bag is empty. Fish, mine or farm to fill it.</div>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {menuOpen && phase === "playing" && (
+        <div className="absolute inset-0 z-30" onClick={() => setMenuOpen(false)}>
+          <div className="cr-panel cr-menu absolute right-2 top-14 sm:right-3" onClick={(e) => e.stopPropagation()}>
+            <div className="cr-kicker">Settler</div>
+            <div className="cr-plate-title mb-2">{profile?.name} <span className="opacity-60">the {st?.name}</span></div>
+            <button className="cr-cta w-full" onClick={() => setMuted((m) => !m)}><Icon name={muted ? "sound_off" : "sound_on"} size={16} className="mr-2" />{muted ? "Sound off" : "Sound on"}</button>
+            <button className="cr-cta mt-1.5 w-full" onClick={newCharacter}>New character</button>
+          </div>
+        </div>
+      )}
+
+      {toast && phase === "playing" && <div className="cr-toast pointer-events-none absolute left-1/2 top-[14%] z-30 -translate-x-1/2">{toast}</div>}
+      {title && <div className="cr-title pointer-events-none absolute left-1/2 top-[26%] z-30 -translate-x-1/2"><span>{title}</span></div>}
+      <div className={"cr-fade pointer-events-none absolute inset-0 z-[35] " + (fade ? "on" : "")} />
+
+      {phase !== "playing" && (
+        <LoadingScreen progress={progress} ready={ready} leaving={leaving} onPlay={onPlay} onContinue={profile ? onContinue : undefined} onNew={profile ? onPlay : undefined} name={profile?.name} />
+      )}
+      {phase === "onboarding" && <Onboarding onDone={onboardDone} initial={null} />}
+
+      {portraitTouch && (
+        <div className="cr-rotate absolute inset-0 z-[60] flex flex-col items-center justify-center gap-6 p-8 text-center">
+          <div className="cr-rotate-phone" aria-hidden><i /></div>
+          <div>
+            <div className="cr-h2">Rotate your phone</div>
+            <div className="cr-hint mt-2 max-w-[260px]">Crystal Hollow plays in landscape. Turn your phone sideways to continue.</div>
+          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/city/v3/icons/shard.png" width={36} height={36} alt="" className="pixelated cr-rotate-gem" />
         </div>
       )}
     </div>
   );
 }
 
-function Header({ icon, title, sub }: { icon: string; title: string; sub: string }) {
-  return (
-    <div className="mb-4 flex items-center gap-3">
-      <div className="grid h-11 w-11 place-items-center rounded-xl border border-teal-100/20 bg-black/20"><Icon name={icon} size={30} /></div>
-      <div>
-        <div className="text-[18px] font-bold text-[#fff3cf]">{title}</div>
-        <div className="text-[13px] text-teal-100/70">{sub}</div>
-      </div>
-    </div>
-  );
-}
-
-function Modal(p: {
-  modal: Interact; gold: number; tab: "tools" | "food"; setTab: (t: "tools" | "food") => void; buy: (i: Item) => void;
-  tools: Tool[]; repair: (t: Tool) => void; bag: Record<string, number>; tracked: string[]; track: (id: string) => void; close: () => void;
-}) {
-  const { modal: m } = p;
-  const row = "flex items-center gap-3 rounded-xl border border-teal-100/10 bg-black/15 px-3 py-2.5";
-  const btn = "rounded-lg bg-amber-300 px-3 py-1.5 text-[13px] font-bold text-[#1a2a22] hover:bg-amber-200 disabled:opacity-40";
-  const closeBtn = <button onClick={p.close} className="mt-4 w-full rounded-xl border border-teal-100/20 py-2 text-[14px] text-teal-50/90 hover:bg-white/5">Close</button>;
-
-  if (m.kind === "shop" && m.id === "supermarket") {
-    const items = SUPERMARKET[p.tab];
-    return (<>
-      <Header icon="goldbar" title="Hollow Supermarket" sub="Tools and food for every trail" />
-      <div className="mb-3 flex gap-2">
-        {(["tools", "food"] as const).map((t) => (
-          <button key={t} onClick={() => p.setTab(t)} className={"rounded-lg px-3 py-1.5 text-[13px] font-semibold capitalize " + (p.tab === t ? "bg-teal-300 text-[#0b2326]" : "bg-white/5 text-teal-50/80")}>{t}</button>
-        ))}
-      </div>
-      <div className="space-y-2">{items.map((it) => (
-        <div key={it.id} className={row}>
-          <Icon name={it.icon} size={28} />
-          <div className="flex-1"><div className="text-[14px] font-semibold">{it.name}{p.bag[it.id] ? <span className="ml-2 text-[12px] text-teal-100/60">owned {p.bag[it.id]}</span> : null}</div><div className="text-[12.5px] text-teal-100/65">{it.note}</div></div>
-          <button className={btn} disabled={p.gold < it.price} onClick={() => p.buy(it)}>{it.price} GB</button>
-        </div>))}</div>
-      {closeBtn}
-    </>);
-  }
-  if (m.kind === "shop") {
-    const fruit = m.id === "stall_fruit";
-    const items: Item[] = fruit
-      ? [{ id: "apples", name: "Apple Basket", price: 6, note: "Picked at Sunfield this morning", icon: "scroll" }, { id: "bread", name: "Fresh Bread", price: 4, note: "Still warm", icon: "scroll" }]
-      : [{ id: "bait", name: "River Bait", price: 3, note: "Ten worms in damp moss", icon: "rod" }, { id: "trout", name: "Smoked Trout", price: 8, note: "Restores 40 stamina", icon: "rod" }];
-    return (<>
-      <Header icon={fruit ? "scroll" : "rod"} title={fruit ? "Orchard Stall" : "Dockside Fish Stall"} sub="Plaza market" />
-      <div className="space-y-2">{items.map((it) => (
-        <div key={it.id} className={row}><Icon name={it.icon} size={28} /><div className="flex-1"><div className="text-[14px] font-semibold">{it.name}</div><div className="text-[12.5px] text-teal-100/65">{it.note}</div></div>
-          <button className={btn} disabled={p.gold < it.price} onClick={() => p.buy(it)}>{it.price} GB</button></div>))}</div>
-      {closeBtn}
-    </>);
-  }
-  if (m.kind === "smithy") return (<>
-    <Header icon="pickaxe" title="Emberline Tool Shop" sub="Repairs, sharpening and fittings" />
-    <div className="space-y-2">{p.tools.map((t) => {
-      const cost = Math.ceil((100 - t.dur) / 5);
-      return (<div key={t.id} className={row}><Icon name={t.id} size={28} />
-        <div className="flex-1"><div className="text-[14px] font-semibold">{t.name}</div>
-          <div className="mt-1 h-1.5 w-40 overflow-hidden rounded-full bg-black/40"><div className="h-full rounded-full bg-emerald-400" style={{ width: t.dur + "%" }} /></div></div>
-        <button className={btn} disabled={!cost || p.gold < cost} onClick={() => p.repair(t)}>{cost ? "Repair " + cost + " GB" : "Full"}</button></div>);
-    })}</div>
-    {closeBtn}
-  </>);
-  if (m.kind === "board") return (<>
-    <Header icon="scroll" title="Town Task Board" sub="Posted by the residents of Crystal Hollow" />
-    <div className="space-y-2">{TASKS.map((t) => (
-      <div key={t.id} className={row}>
-        <div className="flex-1"><div className="text-[14px] font-semibold">{t.title}</div><div className="text-[12.5px] text-teal-100/65">{t.detail}</div>
-          <div className="mt-1 text-[11.5px] text-teal-100/50">{t.place} · 0 / {t.goal}</div></div>
-        <div className="text-right"><div className="mb-1 flex items-center justify-end gap-1 text-[13px] font-bold text-[#ffe08a]"><Icon name="goldbar" size={16} />{t.reward}</div>
-          <button className={btn} disabled={p.tracked.includes(t.id)} onClick={() => p.track(t.id)}>{p.tracked.includes(t.id) ? "Accepted" : "Accept"}</button></div>
-      </div>))}</div>
-    {closeBtn}
-  </>);
-  if (m.kind === "townhall") return (<>
-    <Header icon="crystal" title="Crystal Hollow Town Hall" sub="Heart of the shared city" />
-    <p className="text-[14px] leading-relaxed text-teal-50/85">Mayor Edda Thornquill looks up from the ledger. &ldquo;Welcome, traveller. Every miner, angler and farmer in the valley trades through this plaza. Sign the resident roll, take work from the board outside, and bring your Gold Bars back to build the Hollow.&rdquo;</p>
-    <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-      {[["Residents", "1,284"], ["Open tasks", String(TASKS.length)], ["Season", "1"]].map(([a, b]) => (
-        <div key={a} className="rounded-xl border border-teal-100/10 bg-black/15 py-2"><div className="text-[18px] font-bold text-[#fff3cf]">{b}</div><div className="text-[11.5px] text-teal-100/60">{a}</div></div>))}
-    </div>
-    {closeBtn}
-  </>);
-  if (m.kind === "exit") {
-    const e = EXITS[m.id];
-    return (<>
-      <Header icon={m.id === "exit_mine" ? "pickaxe" : m.id === "exit_dock" ? "rod" : "rake"} title={e.title} sub={"Recommended tool: " + e.tool} />
-      <p className="text-[14px] leading-relaxed text-teal-50/85">{e.body}</p>
-      <button className={btn + " mt-4 w-full py-2.5 text-[14px]"} disabled={p.tracked.includes(m.id)} onClick={() => p.track(m.id)}>{p.tracked.includes(m.id) ? "Route tracked" : "Track route"}</button>
-      {closeBtn}
-    </>);
-  }
-  if (m.kind === "monument") return (<>
-    <Header icon="crystal" title="The Heartstone" sub="Founding crystal of the Hollow" />
-    <p className="text-[14px] leading-relaxed text-teal-50/85">The first settlers raised the town around this shard after it surfaced in the river at dawn. It still hums when the mine bell rings, and every geode cracked in the valley glows the same teal.</p>
-    {closeBtn}
-  </>);
-  return (<>
-    <Header icon="scroll" title={m.title ?? "House"} sub="Hearth Lane" />
-    <p className="text-[14px] leading-relaxed text-teal-50/85">You knock twice. No answer, but a note is tucked into the door frame: &ldquo;Out at the dock until sundown. Leave parcels by the window box.&rdquo;</p>
-    {closeBtn}
-  </>);
-}
+export type { Look };

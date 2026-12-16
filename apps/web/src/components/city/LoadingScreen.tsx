@@ -3,21 +3,21 @@
 import { useEffect, useState } from "react";
 
 /** CrystalRush loading / start screen. Shows the approved v6 key art, a progress bar while the city preloads, then Play. */
-export default function LoadingScreen({ progress, ready, leaving, onPlay }: { progress: number; ready: boolean; leaving: boolean; onPlay: () => void }) {
+export default function LoadingScreen({ progress, ready, leaving, onPlay, onContinue, onNew, name }: { progress: number; ready: boolean; leaving: boolean; onPlay: () => void; onContinue?: () => void; onNew?: () => void; name?: string }) {
   const [tip, setTip] = useState(0);
   const tips = [
     "Mine copper and geodes in the Crystal Mine to the north.",
-    "Cast a line at the Fishing Dock, west along Dockside Road.",
-    "Harvest sunwheat on Sunfield Farm, east past the stone gate.",
-    "Tools wear out. Restock and eat at the Supermarket on Market Street.",
+    "Cast a line at the Fishing Dock, west across the river bridge.",
+    "Grow sunwheat and carrots on Sunfield Farm, east of town.",
+    "Tools wear out. Smith Garo repairs and upgrades them at the Tool Shop.",
     "Meet other settlers in the Town Hall Plaza.",
   ];
   useEffect(() => { const i = window.setInterval(() => setTip((t) => (t + 1) % tips.length), 3200); return () => window.clearInterval(i); }, [tips.length]);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (ready && (e.code === "Enter" || e.code === "Space")) { e.preventDefault(); onPlay(); } };
+    const k = (e: KeyboardEvent) => { if (ready && (e.code === "Enter" || e.code === "Space") && (e.target as HTMLElement)?.tagName !== "INPUT") { e.preventDefault(); (onContinue ?? onPlay)(); } };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [ready, onPlay]);
+  }, [ready, onPlay, onContinue]);
   const pct = Math.round(Math.max(0, Math.min(1, progress)) * 100);
   return (
     <div className={"cr-load absolute inset-0 z-40 overflow-hidden bg-[#0a2a3a] transition-opacity duration-700 " + (leaving ? "pointer-events-none opacity-0" : "opacity-100")} aria-label="CrystalRush loading screen">
@@ -50,11 +50,20 @@ export default function LoadingScreen({ progress, ready, leaving, onPlay }: { pr
             </>
           ) : (
             <div className="flex flex-col items-center">
-              <button onClick={onPlay} autoFocus
-                className="cr-play relative rounded-[6px] border-[3px] border-[#3a2412] bg-[linear-gradient(180deg,#ffe08a_0%,#f0b93e_48%,#d9901f_52%,#c47d14_100%)] px-12 py-3 text-[24px] font-black uppercase tracking-[0.22em] text-[#3a2412] shadow-[0_0_0_2px_#f6d27a,0_6px_0_#6b3f10,0_12px_28px_rgba(0,0,0,0.5)] transition active:translate-y-[3px] active:shadow-[0_0_0_2px_#f6d27a,0_3px_0_#6b3f10] sm:px-16 sm:text-[28px]">
-                <span className="[text-shadow:0_1px_0_rgba(255,245,210,0.8)]">Play</span>
-              </button>
-              <div className="mt-4 text-[12px] font-semibold tracking-wide text-teal-50/80">{typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches ? "Tap Play to enter town" : "Press Enter or click Play"}</div>
+              {onContinue ? (
+                <>
+                  <button onClick={onContinue} autoFocus
+                    className="cr-play relative rounded-[6px] border-[3px] border-[#3a2412] bg-[linear-gradient(180deg,#ffe08a_0%,#f0b93e_48%,#d9901f_52%,#c47d14_100%)] px-8 py-2.5 text-[20px] font-black uppercase tracking-[0.14em] text-[#3a2412] shadow-[0_0_0_2px_#f6d27a,0_6px_0_#6b3f10,0_12px_28px_rgba(0,0,0,0.5)] transition active:translate-y-[3px] sm:px-12 sm:text-[24px]">
+                    <span className="[text-shadow:0_1px_0_rgba(255,245,210,0.8)]">Continue as {name}</span>
+                  </button>
+                  <button onClick={onNew} className="mt-3 rounded-[4px] border-2 border-[#5fe3dc] bg-[rgba(8,30,44,0.75)] px-5 py-1.5 text-[13px] font-bold uppercase tracking-[0.16em] text-[#d6fffb] shadow-[0_0_10px_rgba(95,227,220,0.35)] transition hover:bg-[rgba(16,50,70,0.85)]">New character</button>
+                </>
+              ) : (
+                <button onClick={onPlay} autoFocus
+                  className="cr-play relative rounded-[6px] border-[3px] border-[#3a2412] bg-[linear-gradient(180deg,#ffe08a_0%,#f0b93e_48%,#d9901f_52%,#c47d14_100%)] px-12 py-3 text-[24px] font-black uppercase tracking-[0.22em] text-[#3a2412] shadow-[0_0_0_2px_#f6d27a,0_6px_0_#6b3f10,0_12px_28px_rgba(0,0,0,0.5)] transition active:translate-y-[3px] active:shadow-[0_0_0_2px_#f6d27a,0_3px_0_#6b3f10] sm:px-16 sm:text-[28px]">
+                  <span className="[text-shadow:0_1px_0_rgba(255,245,210,0.8)]">Play</span>
+                </button>
+              )}
             </div>
           )}
           <div className="mt-4 flex items-center justify-center gap-2 text-center text-[12.5px] text-[#e8fbf5]/85">
