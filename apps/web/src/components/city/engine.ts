@@ -34,6 +34,7 @@ export interface EngineOptions {
   onHud: (h: HudState) => void;
   onInteract: (i: Interact) => void;
   at?: [number, number] | null; zoom?: number; face?: Dir | null; tags?: boolean;
+  onProgress?: (done: number, total: number) => void;
 }
 
 export class CityEngine {
@@ -60,11 +61,10 @@ export class CityEngine {
     this.map = await (await fetch(BASE + "map.json")).json();
     const names = Object.keys(this.map.sprites);
     const sheets = Array.from(new Set(["player", ...this.map.npcs.map((n) => n.sheet)]));
-    const [ground, ...rest] = await Promise.all([
-      loadImage(BASE + "ground.png"),
-      ...names.map((n) => loadImage(BASE + "sprites/" + n + ".png")),
-      ...sheets.map((n) => loadImage(BASE + "chars/" + n + ".png")),
-    ]);
+    const urls = [BASE + "ground.png", ...names.map((n) => BASE + "sprites/" + n + ".png"), ...sheets.map((n) => BASE + "chars/" + n + ".png")];
+    const total = urls.length; let done = 0;
+    this.opts.onProgress?.(0, total);
+    const [ground, ...rest] = await Promise.all(urls.map((u) => loadImage(u).then((im) => { done++; this.opts.onProgress?.(done, total); return im; })));
     this.ground = ground;
     names.forEach((n, i) => (this.sprites[n] = rest[i]));
     const sheetImg: Record<string, HTMLImageElement> = {};
@@ -239,7 +239,8 @@ export class CityEngine {
   }
 
   // ---------------------------------------------------------------- render
-  resize(w: number, h: number) { this.canvas.width = w; this.canvas.height = h; }
+  dpr = 1;
+  resize(w: number, h: number, dpr = 1) { this.dpr = dpr; this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr); }
   frameOf(a: Actor) { return a.moving ? Math.floor(a.anim) % 4 : 1; }
   drawActor(a: Actor) {
     const c = this.ctx, x = Math.round(a.x), y = Math.round(a.y);
@@ -248,7 +249,7 @@ export class CityEngine {
     c.drawImage(a.sheet, DIRS[a.dir] * 64, this.frameOf(a) * 64, 64, 64, x - 32, y - 61, 64, 64);
   }
   render() {
-    const c = this.ctx, Z = this.zoom, cw = this.canvas.width, ch = this.canvas.height;
+    const c = this.ctx, Z = this.zoom * this.dpr, cw = this.canvas.width, ch = this.canvas.height;
     const vw = cw / Z, vh = ch / Z, m = this.map, p = this.player;
     let cx = p.x - vw / 2, cy = p.y - 24 - vh / 2;
     cx = vw >= m.width ? (m.width - vw) / 2 : Math.max(0, Math.min(m.width - vw, cx));
@@ -336,21 +337,21 @@ export class CityEngine {
         c.fillStyle = "#e9fff9"; c.fillText(a.name, sx, sy + 1);
       }
     }
-    this.drawPrompt();
   }
-  drawPrompt() {
-    if (!this.prompt || this.paused) return;
-    const c = this.ctx, [sx, sy] = this.promptScreen();
-    c.font = "600 14px ui-sans-serif, system-ui, sans-serif"; c.textAlign = "left"; c.textBaseline = "middle";
-    const label = this.prompt.prompt, tw = c.measureText(label).width, w = tw + 46, h = 30;
-    const cw = this.canvas.width;
-    const x = Math.round(Math.max(12, Math.min(cw - w - 12, sx - w / 2))), y = Math.round(Math.max(12, sy - h - Math.sin(this.t * 4) * 2));
-    c.fillStyle = "rgba(8,30,34,0.78)"; this.round(x, y, w, h, 10); c.fill();
-    c.strokeStyle = "rgba(244,200,96,0.85)"; c.lineWidth = 1.5; this.round(x + 0.5, y + 0.5, w - 1, h - 1, 10); c.stroke();
-    c.fillStyle = "#f4c860"; this.round(x + 7, y + 6, 20, 18, 5); c.fill();
-    c.fillStyle = "#1a2a22"; c.font = "800 12px ui-sans-serif, system-ui, sans-serif"; c.textAlign = "center"; c.fillText("E", x + 17, y + 15.5);
-    c.fillStyle = "#f2fff9"; c.font = "600 14px ui-sans-serif, system-ui, sans-serif"; c.textAlign = "left"; c.fillText(label, x + 35, y + 15.5);
-    c.fillStyle = "rgba(8,30,34,0.78)"; const ax = Math.max(x + 14, Math.min(x + w - 14, sx)); c.beginPath(); c.moveTo(ax - 6, y + h); c.lineTo(ax + 6, y + h); c.lineTo(ax, y + h + 6); c.closePath(); c.fill();
+  /** Screen rect of the prompt pill, or null when hidden. React draws the pill so it can be tapped. */
+  promptRect(): { x: number; y: number; w: number; h: number; below: boolean } | null {
+    if (!this.prompt || this.paused) return null;
+    const c = this.ctx, p = this.player;
+    c.font = "600 14px ui-sans-serif, system-ui, sans-serif";
+    const w = Math.ceil(c.measureText(this.prompt.prompt).width) + 46, h = 30, D0 = this.dpr;
+    const sx = (p.x - this.camX) * this.zoom * this.dpr;
+    const below = this.prompt.kind !== "exit";
+    const D = this.dpr, sy = below ? (p.y + 14 - this.camY) * this.zoom * D : (p.y - 70 - this.camY) * this.zoom * D;
+    const cw = this.canvas.width, ch = this.canvas.height;
+    let x = Math.round(Math.max(8 * D0, Math.min(cw - (w + 8) * D0, sx - w * D0 / 2)));
+    let y = below ? Math.round(sy) : Math.round(sy - h * D0);
+    y = Math.max(8 * D0, Math.min(ch - (h + 8) * D0, y));
+    return { x: x / D0, y: y / D0, w, h, below };
   }
   round(x: number, y: number, w: number, h: number, r: number) {
     const c = this.ctx; c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();

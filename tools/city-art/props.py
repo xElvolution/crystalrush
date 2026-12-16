@@ -356,3 +356,39 @@ def well():
     c.fill(ellipse(cx, H - 27, 17, 3), MAT["water"], grp="wellwater", tone=3)
     c.inner_edges(); c.outline()
     return c, dict(anchor=(cx, H - 3), solid=[(-24, -16, 48, 16)], shadow=(4, -2, 24, 5))
+
+def planter(w=64, flowers=("blossom", "gold", "white")):
+    """Stone flower planter box seen from the south, flowers in tidy rows."""
+    W, H = w + 4, 36
+    c = Canvas(W, H)
+    st = MAT["sand"]; soil = MAT["soil"]
+    wall_stone(c, 2, 14, W - 2, H - 3, st, bh=6, bw=(9, 14), seed=w, grp="pwall")
+    beam(c, 0, 10, W, 16, st, grp="prim")
+    c.fill(rect(4, 11, W - 4, 15), soil, grp="psoil", tone=2)
+    cols = {"blossom": MAT["blossom"], "gold": MAT["gold"], "white": MAT["white"], "red": MAT["cloth_red"], "teal": MAT["teal"]}
+    leaf = MAT["leaf"]
+    xs = list(range(9, W - 7, 9))
+    for i, x in enumerate(xs):
+        m = cols[flowers[i % len(flowers)]]
+        for dx in (-2, 2): c.put(x + dx, 9, leaf[2], leaf); c.put(x + dx, 10, leaf[3], leaf)
+        c.put(x, 10, leaf[1], leaf)
+        for dx, dy in ((0, 0), (-1, -1), (1, -1), (0, -2), (-1, 0), (1, 0)): c.put(x + dx, 6 + dy, m[1], m)
+        c.put(x, 5, m[0], m)
+        c.put(x, 6, m[3], m)
+    c.inner_edges(); c.outline()
+    return c, dict(anchor=(W // 2, H - 2), solid=[(-W // 2 + 2, -8, W - 4, 8)], shadow=(3, -1, W // 2, 3))
+
+def hedge(length=64):
+    W, H = length + 2, 24
+    c = Canvas(W, H)
+    lf = MAT["leaf"]
+    for y in range(6, H - 2):
+        for x in range(1, W - 1):
+            t = 0 if y < 9 else 1 if y < 15 else 2 if y < H - 4 else 3
+            if (x // 6 + (y // 4)) % 3 == 0 and y > 8 and (x % 6) in (1, 2): t = min(3, t + 1)
+            if y < 9 and (x % 6) in (2, 3): t = 0
+            c.put(x, y, lf[t], lf, "hedge")
+    for x in range(1, W - 1):
+        if x % 8 == 4: c.put(x, 5, lf[1], lf)
+    c.inner_edges(); c.outline()
+    return c, dict(anchor=(W // 2, H - 2), solid=[(-W // 2, -8, W, 8)], shadow=(3, -1, W // 2, 3))

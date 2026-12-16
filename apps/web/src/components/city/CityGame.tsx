@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CityEngine, type HudState, type Interact } from "./engine";
+import LoadingScreen from "./LoadingScreen";
 
 type ToolId = "pickaxe" | "rod" | "rake";
 interface Tool { id: ToolId; name: string; key: string; dur: number }
@@ -58,6 +59,17 @@ export default function CityGame() {
   const [shopTab, setShopTab] = useState<"tools" | "food">("tools");
   const [cityName, setCityName] = useState("Crystal Hollow");
   const [hideHud, setHideHud] = useState(false);
+  const [progress, setProgress] = useState(0.04);
+  const [started, setStarted] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [small, setSmall] = useState(false);
+  const [showObj, setShowObj] = useState(false);
+  const [pr, setPr] = useState<{ x: number; y: number; w: number; h: number; below: boolean } | null>(null);
+
+  const play = useCallback(() => {
+    setLeaving(true);
+    window.setTimeout(() => setStarted(true), 650);
+  }, []);
 
   const say = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast((t) => (t === m ? null : t)), 2200); }, []);
 
@@ -74,22 +86,47 @@ export default function CityGame() {
     const at = q.get("at")?.split(",").map(Number);
     const face = q.get("face") as "down" | "up" | "left" | "right" | null;
     if (q.get("hud") === "0") setHideHud(true);
+    const smallScreen = window.innerWidth < 700 || window.innerHeight < 520;
+    setSmall(smallScreen);
     const eng = new CityEngine(cv, {
+      onProgress: (d, t) => setProgress(0.08 + 0.92 * (d / Math.max(1, t))),
       onHud: (h) => { setHud(h); if (h.zone === "Mine Trail") setObj((o) => (o.mine ? o : { ...o, mine: true })); },
       onInteract: open,
       at: at && at.length === 2 && at.every((n) => Number.isFinite(n)) ? [at[0], at[1]] : null,
-      zoom: Number(q.get("zoom")) || 2, face,
+      zoom: Number(q.get("zoom")) || (smallScreen ? 1 : 2), face,
     });
     engineRef.current = eng;
-    const fit = () => eng.resize(window.innerWidth, window.innerHeight);
+    const fit = () => eng.resize(window.innerWidth, window.innerHeight, Math.min(3, window.devicePixelRatio || 1));
     fit(); window.addEventListener("resize", fit);
     let alive = true;
-    eng.load().then(() => { if (!alive) return; setCityName(eng.map.city); eng.start(); setReady(true); });
+    const t0 = performance.now();
+    eng.load().then(() => {
+      if (!alive) return;
+      setCityName(eng.map.city); eng.start();
+      // keep the loading screen on screen long enough to read, even when assets come from cache
+      const wait = Math.max(0, 1400 - (performance.now() - t0));
+      window.setTimeout(() => { if (!alive) return; setProgress(1); setReady(true); if (q.get("autostart") === "1") { setStarted(true); setLeaving(true); } }, wait);
+      new Image().src = "/city/keyart_v6.jpg";
+    });
     (window as unknown as { __city: CityEngine }).__city = eng;
     return () => { alive = false; eng.stop(); window.removeEventListener("resize", fit); };
   }, [open]);
 
-  useEffect(() => { const e = engineRef.current; if (e) { e.paused = !!modal; if (modal) e.keys.clear(); } }, [modal]);
+  useEffect(() => { const e = engineRef.current; if (e) { e.paused = !!modal || !started; if (modal || !started) e.keys.clear(); } }, [modal, started, ready]);
+
+  // prompt pill position (drawn in React so it can be tapped on touch screens)
+  useEffect(() => {
+    let raf = 0, last = "";
+    const tick = () => {
+      const e = engineRef.current;
+      const r = e && started ? e.promptRect() : null;
+      const k = r ? [r.x, r.y, r.w, e?.prompt?.id].join(",") : "";
+      if (k !== last) { last = k; setPr(r && e?.prompt ? { ...r } : null); }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [started]);
 
   useEffect(() => {
     const down = (ev: KeyboardEvent) => {
@@ -140,32 +177,46 @@ export default function CityGame() {
       <canvas
         ref={canvasRef}
         className="pixelated absolute inset-0 h-full w-full cursor-pointer"
-        onMouseDown={(ev) => { if (ev.button === 0 && !modal) engineRef.current?.click(ev.clientX, ev.clientY); }}
+        onPointerDown={(ev) => { if (ev.button === 0 && !modal && started) engineRef.current?.click(ev.clientX, ev.clientY); }}
+        style={{ touchAction: "none" }}
         onContextMenu={(ev) => ev.preventDefault()}
       />
-      {!ready && (
-        <div className="absolute inset-0 grid place-items-center bg-[#0b2326]">
-          <div className="flex items-center gap-3 text-lg font-semibold tracking-wide text-teal-100"><Icon name="crystal" size={32} /> Entering {cityName}</div>
-        </div>
+      {!started && <LoadingScreen progress={progress} ready={ready} leaving={leaving} onPlay={play} />}
+
+      {started && pr && hud.prompt && !modal && (
+        <button
+          onPointerDown={(ev) => { ev.stopPropagation(); engineRef.current?.interact(); }}
+          className="absolute z-20 flex items-center gap-2 rounded-[10px] border-[1.5px] border-amber-200/85 bg-[#081e22]/80 pl-[7px] pr-3 text-[14px] font-semibold text-[#f2fff9] shadow-lg"
+          style={{ left: pr.x, top: pr.y, width: pr.w, height: pr.h, touchAction: "manipulation" }}
+          aria-label={hud.prompt.prompt}
+        >
+          <span className="grid h-[18px] w-5 place-items-center rounded-[5px] bg-[#f4c860] text-[12px] font-extrabold text-[#1a2a22]">{small ? "▸" : "E"}</span>
+          <span className="whitespace-nowrap">{hud.prompt.prompt}</span>
+        </button>
       )}
 
-      {ready && !hideHud && (
+      {started && !hideHud && (
         <>
           {/* location */}
-          <div className={panel + " absolute left-4 top-4 w-[272px] px-4 py-3"}>
+          <div className={panel + " absolute left-2 top-2 w-[176px] px-2.5 py-1.5 sm:left-4 sm:top-4 sm:w-[272px] sm:px-4 sm:py-3"}>
             <div className="flex items-center gap-2">
-              <Icon name="crystal" size={22} />
-              <div className="text-[17px] font-bold leading-tight tracking-wide text-[#fff3cf]">{cityName}</div>
+              <Icon name="crystal" size={small ? 16 : 22} />
+              <div className="text-[14px] sm:text-[17px] font-bold leading-tight tracking-wide text-[#fff3cf]">{cityName}</div>
             </div>
-            <div className="mt-1 flex items-center justify-between text-[13px] text-teal-100/85">
+            <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-teal-100/85 sm:mt-1 sm:text-[13px]">
               <span>{hud.zone}</span>
-              <span className="font-mono tabular-nums text-teal-100/70">X {hud.tileX}  Y {hud.tileY}</span>
+              <span className="whitespace-nowrap font-mono tabular-nums text-teal-100/70">{hud.tileX},{hud.tileY}</span>
             </div>
           </div>
 
           {/* objectives */}
-          <div className={panel + " absolute left-4 top-[98px] w-[272px] px-4 py-3"}>
-            <div className="mb-2 text-[11px] font-bold uppercase tracking-[0.16em] text-amber-200/90">Objectives</div>
+          {small && (
+            <button onClick={() => setShowObj((v) => !v)} className={panel + " absolute left-2 top-[58px] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-amber-200/90"}>
+              Objectives {objectives.filter((o) => o.done).length}/{objectives.length} {showObj ? "▴" : "▾"}
+            </button>
+          )}
+          <div className={panel + " absolute left-2 top-[88px] w-[220px] px-3 py-2.5 sm:left-4 sm:top-[98px] sm:w-[272px] sm:px-4 sm:py-3 " + (small && !showObj ? "hidden" : "")}>
+            <div className="mb-2 hidden text-[11px] font-bold uppercase tracking-[0.16em] text-amber-200/90 sm:block">Objectives</div>
             <ul className="space-y-1.5">
               {objectives.map((o) => (
                 <li key={o.label} className="flex items-center gap-2 text-[13.5px]">
@@ -183,32 +234,32 @@ export default function CityGame() {
           </div>
 
           {/* gold + online */}
-          <div className="absolute right-4 top-4 flex items-center gap-2">
-            <div className={panel + " flex items-center gap-2 px-3 py-2 text-[13px] text-teal-100/85"}>
+          <div className="absolute right-2 top-2 flex items-center gap-1.5 sm:right-4 sm:top-4 sm:gap-2">
+            <div className={panel + " hidden items-center gap-2 px-3 py-2 text-[13px] text-teal-100/85 sm:flex"}>
               <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" /> {hud.online} in town
             </div>
-            <div className={panel + " flex items-center gap-2.5 px-3.5 py-2"}>
-              <Icon name="goldbar" size={26} />
+            <div className={panel + " flex items-center gap-1.5 px-2 py-1.5 sm:gap-2.5 sm:px-3.5 sm:py-2"}>
+              <Icon name="goldbar" size={small ? 20 : 26} />
               <div className="leading-none">
-                <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-200/80">Gold Bars</div>
-                <div className="mt-0.5 text-[19px] font-extrabold tabular-nums text-[#ffe08a]">{gold.toLocaleString()}</div>
+                <div className="hidden text-[10px] font-bold uppercase tracking-[0.14em] text-amber-200/80 sm:block">Gold Bars</div>
+                <div className="text-[15px] font-extrabold tabular-nums text-[#ffe08a] sm:mt-0.5 sm:text-[19px]">{gold.toLocaleString()}</div>
               </div>
             </div>
           </div>
 
           {/* tools */}
-          <div className="absolute bottom-4 left-4 flex gap-2">
+          <div className="absolute bottom-2 left-2 flex gap-1.5 sm:bottom-4 sm:left-4 sm:gap-2">
             {tools.map((t) => (
               <button key={t.id} onClick={() => setActive(t.id)}
-                className={panel + " relative h-[68px] w-[68px] transition " + (active === t.id ? "border-amber-300/90 ring-2 ring-amber-300/40" : "hover:border-teal-100/50")}>
+                className={panel + " relative h-[50px] w-[50px] transition sm:h-[68px] sm:w-[68px] " + (active === t.id ? "border-amber-300/90 ring-2 ring-amber-300/40" : "hover:border-teal-100/50")}>
                 <span className="absolute left-1.5 top-1 text-[10px] font-bold text-teal-100/60">{t.key}</span>
-                <span className="grid h-full place-items-center pb-2"><Icon name={t.id} size={36} /></span>
+                <span className="grid h-full place-items-center pb-2"><Icon name={t.id} size={small ? 26 : 36} /></span>
                 <span className="absolute inset-x-2 bottom-2 h-1.5 overflow-hidden rounded-full bg-black/40">
                   <span className={"block h-full rounded-full " + (t.dur > 50 ? "bg-emerald-400" : t.dur > 25 ? "bg-amber-400" : "bg-rose-400")} style={{ width: t.dur + "%" }} />
                 </span>
               </button>
             ))}
-            <div className={panel + " flex flex-col justify-center px-3 text-[12px]"}>
+            <div className={panel + " hidden flex-col justify-center px-3 text-[12px] sm:flex"}>
               <div className="font-semibold text-[#fff3cf]">{tools.find((t) => t.id === active)?.name}</div>
               <div className="text-teal-100/70">{tools.find((t) => t.id === active)?.dur}% durability</div>
             </div>
@@ -216,11 +267,11 @@ export default function CityGame() {
 
           {/* task board button */}
           <button onClick={() => open({ id: "taskboard", kind: "board", prompt: "", x: 0, y: 0, w: 0, h: 0 })}
-            className={panel + " absolute bottom-4 right-4 flex items-center gap-2.5 px-4 py-3 text-[14px] font-semibold text-[#fff3cf] hover:border-amber-300/70"}>
-            <Icon name="scroll" size={24} /> Open Task Board <span className="ml-1 rounded-md bg-white/10 px-1.5 py-0.5 text-[11px] text-teal-100/80">T</span>
+            className={panel + " absolute bottom-2 right-2 flex items-center gap-1.5 px-2.5 py-2 text-[12px] font-semibold text-[#fff3cf] hover:border-amber-300/70 sm:bottom-4 sm:right-4 sm:gap-2.5 sm:px-4 sm:py-3 sm:text-[14px]"}>
+            <Icon name="scroll" size={small ? 18 : 24} /> <span className="sm:hidden">Tasks</span><span className="hidden sm:inline">Open Task Board</span> <span className="ml-1 hidden rounded-md bg-white/10 px-1.5 py-0.5 text-[11px] text-teal-100/80 sm:inline">T</span>
           </button>
 
-          <div className="pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 rounded-full bg-[#0b2326]/45 px-4 py-1.5 text-[12px] text-teal-50/75 backdrop-blur-sm">
+          <div className="pointer-events-none absolute bottom-5 left-1/2 hidden -translate-x-1/2 rounded-full bg-[#0b2326]/45 px-4 py-1.5 text-[12px] text-teal-50/75 backdrop-blur-sm sm:block">
             WASD, arrows or click to move · E to interact · Z to zoom
           </div>
         </>
