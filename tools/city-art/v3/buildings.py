@@ -87,70 +87,260 @@ def bldg(im, w, foot_d, door_x=None, col=None, sh_pad=6):
 
 # ------------------------------------------------------------------ houses
 def house(variant=0):
+    """Town row houses in the warm, crisp, dark-outlined style: five distinct facades, each with its own
+    wall material, roof, porch, steps, flower boxes, trim and small yard props."""
     W, WALL, RD = 160, 60, 70
-    roofm = ["terra", "teal", "slate", "terra", "navy"][variant % 5]
-    wallm = ["cream", "white", "sand", "cream", "white"][variant % 5]
+    V = variant % 5
     sp = Spr(W, WALL + RD + 18)
     top = 18
-    # chimney
-    cx = 112 if variant % 2 == 0 else 30
-    sp.box(cx, 0, cx + 14, top + 22, "stone"); sp.r(cx - 2, 0, cx + 16, 4, C("stone", 2))
-    # roof: front slope seen from above, ridge at top
-    shingles(sp, 0, top, W, top + RD, roofm)
-    sp.r(0, top, 4, top + RD, C(roofm, 0)); sp.r(W - 4, top, W, top + RD, C(roofm, 2))
-    # dormer
-    if variant % 3 != 2:
-        dx = 62
-        sp.box(dx, top + 26, dx + 36, top + RD - 2, wallm)
-        sp.poly([(dx - 4, top + 28), (dx + 18, top + 12), (dx + 40, top + 28)], C(roofm, 2))
-        sp.poly([(dx - 4, top + 28), (dx + 18, top + 12), (dx + 18, top + 28)], C(roofm, 0))
-        window(sp, dx + 10, top + 34, 16, 14, "white", lit=variant % 2 == 1)
+    roofm = ["terra", "slate", "teal", "navy", "red"][V]
     y0 = top + RD
-    sp.box(0, y0, W, y0 + WALL, wallm)
-    if wallm == "sand": siding(sp, 1, y0 + 1, W - 1, y0 + WALL - 1, wallm)
-    sp.r(0, y0, W, y0 + 4, C(roofm, 3))
-    sp.r(0, y0 + WALL - 7, W, y0 + WALL, C("stone", 2)); sp.hl(0, W, y0 + WALL - 7, C("stone", 1))
-    shut = ["teal", "red", "navy", "gold", "teal"][variant % 5]
-    window(sp, 22, y0 + 16, 22, 20, "white", shutters=shut, box="rose" if variant % 2 == 0 else "gold")
-    window(sp, W - 44, y0 + 16, 22, 20, "white", shutters=shut, box="rose" if variant % 2 == 0 else "gold")
-    door(sp, W // 2 - 12, y0 + 14, 24, 39, m=["red", "darkwood", "teal", "navy", "darkwood"][variant % 5], frame="white")
-    sp.box(W // 2 - 3, y0 + 7, W // 2 + 3, y0 + 12, "gold")
+
+    def chimney(cx, m="terra"):
+        sp.box(cx, 0, cx + 14, top + 22, m)
+        sp.r(cx - 2, 0, cx + 16, 5, C("stone", 1)); sp.hl(cx - 2, cx + 16, 0, C("stone", 0)); sp.hl(cx - 2, cx + 16, 4, C("stone", 3))
+        sp.r(cx + 3, 1, cx + 11, 3, C("cave", 3))
+        for y in range(8, top + 20, 5): sp.hl(cx + 1, cx + 13, y, C(m, 2))
+
+    def hip_roof(m, ridge_y=top + 16):
+        rp = PAL[m]
+        # roof seen from above: two slopes meeting at a ridge, hipped ends
+        sp.poly([(0, top), (W, top), (W, y0), (0, y0)], rp[1])
+        sp.poly([(0, top), (W, top), (W - 22, ridge_y), (22, ridge_y)], rp[0])
+        sp.poly([(0, top), (22, ridge_y), (22, y0 - 6), (0, y0)], rp[2])
+        sp.poly([(W, top), (W - 22, ridge_y), (W - 22, y0 - 6), (W, y0)], rp[2])
+        # tile rows on the front slope
+        for k, y in enumerate(range(ridge_y + 6, y0 - 2, 7)):
+            sp.hl(4, W - 4, y, rp[2])
+            off = 0 if k % 2 else 5
+            for x in range(6 + off, W - 6, 10): sp.vl(x, y - 5, y, rp[2])
+            for x in range(9 + off, W - 6, 10): sp.p(x, y - 4, rp[0])
+        sp.r(18, ridge_y - 2, W - 18, ridge_y + 1, rp[0]); sp.hl(18, W - 18, ridge_y + 1, rp[3])
+        sp.r(0, y0 - 4, W, y0, rp[3]); sp.hl(0, W, y0 - 4, rp[2])
+        # eave shadow line and gutter brackets
+        for x in range(6, W - 4, 16): sp.r(x, y0 - 2, x + 2, y0, rp[2])
+
+    def dormer(dx, m, wallm="cream", arched=False):
+        rp = PAL[m]
+        sp.box(dx, top + 26, dx + 34, y0 - 2, wallm)
+        sp.poly([(dx - 5, top + 28), (dx + 17, top + 10), (dx + 39, top + 28)], rp[1])
+        sp.poly([(dx - 5, top + 28), (dx + 17, top + 10), (dx + 17, top + 28)], rp[0])
+        sp.line((dx - 5, top + 28), (dx + 17, top + 10), rp[3]); sp.line((dx + 17, top + 10), (dx + 39, top + 28), rp[2])
+        window(sp, dx + 9, top + 33, 16, 16, "white", lit=True)
+
+    def steps(cx, w=34):
+        for k in range(3):
+            yy = y0 + WALL - 2 + k * 3
+            ww = w + k * 6
+            sp.r(cx - ww // 2, yy, cx + ww // 2, yy + 3, C("stone", 1 if k % 2 == 0 else 2))
+            sp.hl(cx - ww // 2, cx + ww // 2, yy, C("stone", 0))
+
+    def flower_box(x, y, w, petal):
+        sp.box(x, y, x + w, y + 6, "wood"); sp.hl(x + 1, x + w - 1, y + 1, C("wood", 0))
+        for i, fx in enumerate(range(x + 1, x + w - 2, 4)):
+            sp.r(fx, y - 3, fx + 3, y, C("leaf", 1)); sp.p(fx + 1, y - 4, C(petal, 1)); sp.p(fx + 2, y - 4, C(petal, 0))
+            if i % 2: sp.p(fx, y - 2, C("leaf", 0))
+
+    def plank_door(x, y, w, h, m, frame="cream", arched=False, panel=True):
+        door(sp, x, y, w, h, m=m, frame=frame, arch=arched)
+        if panel:
+            sp.frame(x + 3, y + 4, x + w - 3, y + h // 2 - 1, C(m, 3)); sp.frame(x + 3, y + h // 2 + 2, x + w - 3, y + h - 3, C(m, 3))
+        # little step
+        sp.r(x - 5, y + h, x + w + 5, y + h + 3, C("stone", 1)); sp.hl(x - 5, x + w + 5, y + h, C("stone", 0))
+
+    def porch(cx, m="wood", roof_m=None):
+        # small gabled porch roof over the door with two posts
+        w = 46
+        rm = roof_m or m
+        sp.poly([(cx - w // 2 - 4, y0 + 12), (cx, y0 - 2), (cx + w // 2 + 4, y0 + 12)], C(rm, 1))
+        sp.poly([(cx - w // 2 - 4, y0 + 12), (cx, y0 - 2), (cx, y0 + 12)], C(rm, 0))
+        sp.r(cx - w // 2 - 4, y0 + 11, cx + w // 2 + 4, y0 + 14, C(rm, 3))
+        for px_ in (cx - w // 2, cx + w // 2 - 3):
+            sp.r(px_, y0 + 14, px_ + 3, y0 + WALL - 2, C("white", 1)); sp.vl(px_ + 2, y0 + 14, y0 + WALL - 2, C("white", 3))
+
+    # ------------------------------------------------------------------ variant facades
+    if V == 0:
+        # brick cottage, terracotta hip roof, teal door, porch, flower boxes
+        chimney(112, "terra")
+        hip_roof("terra")
+        dormer(62, "terra", "cream")
+        bricks(sp, 0, y0, W, y0 + WALL, "terra", 5, 10)
+        sp.r(0, y0, W, y0 + 2, C("terra", 3))
+        # brick is too red? keep warm brick: overlay lighter bricks
+        porch(W // 2, roof_m="teal")
+        plank_door(W // 2 - 11, y0 + 16, 22, 38, "teal", "cream")
+        for wx in (16, W - 42):
+            window(sp, wx, y0 + 18, 26, 22, "cream", shutters="teal", lit=wx > W // 2)
+            flower_box(wx - 3, y0 + 41, 32, "rose")
+        # stone foundation with block joints
+        sp.r(0, y0 + WALL - 7, W, y0 + WALL, C("stone", 2)); sp.hl(0, W, y0 + WALL - 7, C("stone", 1))
+        for x in range(4, W, 14): sp.vl(x, y0 + WALL - 6, y0 + WALL, C("stone", 3))
+        steps(W // 2)
+        # wall lamp beside the door
+        sp.r(W // 2 + 28, y0 + 14, W // 2 + 32, y0 + 18, C("iron", 2)); sp.r(W // 2 + 27, y0 + 18, W // 2 + 33, y0 + 24, C("gold", 1)); sp.p(W // 2 + 29, y0 + 20, C("gold", 0))
+    elif V == 1:
+        # cream clapboard with slate roof, navy door, striped awning over the windows
+        chimney(30, "stone")
+        hip_roof("slate")
+        siding(sp, 0, y0, W, y0 + WALL, "cream", 5)
+        sp.r(0, y0, W, y0 + 2, C("slate", 3))
+        # corner boards
+        sp.r(0, y0, 4, y0 + WALL, C("white", 1)); sp.r(W - 4, y0, W, y0 + WALL, C("white", 2))
+        plank_door(W // 2 - 11, y0 + 16, 22, 38, "navy", "white", arched=True)
+        # fanlight
+        sp.el(W // 2 - 11, y0 + 6, W // 2 + 11, y0 + 20, C("glass", 1)); sp.hl(W // 2 - 8, W // 2 + 8, y0 + 12, C("white", 0))
+        for wx in (14, W - 44):
+            window(sp, wx, y0 + 22, 28, 20, "white", shutters="navy")
+            awning(sp, wx - 4, wx + 32, y0 + 13, 8, "navy", "white")
+            flower_box(wx - 2, y0 + 43, 32, "gold")
+        sp.r(0, y0 + WALL - 7, W, y0 + WALL, C("stone", 2)); sp.hl(0, W, y0 + WALL - 7, C("stone", 1))
+        steps(W // 2)
+        # round attic window
+        sp.el(70, top + 26, 90, top + 46, C("white", 1)); sp.el(73, top + 29, 87, top + 43, C("glass", 1)); sp.vl(80, top + 29, top + 43, C("white", 1)); sp.hl(73, 87, top + 36, C("white", 1))
+    elif V == 2:
+        # stone cottage, teal shingle roof, round-top door, ivy
+        chimney(112, "stone")
+        hip_roof("teal")
+        dormer(62, "teal", "white")
+        sp.r(0, y0, W, y0 + WALL, C("stone", 1))
+        # irregular stone blocks
+        for k, y in enumerate(range(y0 + 7, y0 + WALL, 8)):
+            sp.hl(0, W, y, C("stone", 2))
+            off = 0 if k % 2 else 7
+            for x in range(off, W, 15):
+                sp.vl(x, y - 7, y, C("stone", 2))
+                if (x * 7 + k * 3) % 5 == 0: sp.r(x + 2, y - 5, x + 8, y - 2, C("stone", 0))
+        sp.r(0, y0, W, y0 + 2, C("teal", 3))
+        plank_door(W // 2 - 11, y0 + 18, 22, 36, "darkwood", "stone", arched=True)
+        for wx in (14, W - 42):
+            window(sp, wx, y0 + 18, 26, 22, "darkwood", lit=True)
+            flower_box(wx - 2, y0 + 41, 30, "violet")
+        # ivy climbing the left corner
+        for i, (ix, iy) in enumerate([(3, y0 + 50), (6, y0 + 42), (4, y0 + 34), (9, y0 + 28), (5, y0 + 20), (10, y0 + 14), (7, y0 + 6)]):
+            sp.el(ix, iy, ix + 7, iy + 5, C("leaf", 1 if i % 2 else 2)); sp.p(ix + 2, iy + 1, C("leaf", 0))
+        sp.r(0, y0 + WALL - 6, W, y0 + WALL, C("stone", 3))
+        steps(W // 2)
+    elif V == 3:
+        # timber framed house: cream plaster with dark beams, navy roof, red door
+        chimney(30, "terra")
+        hip_roof("navy")
+        dormer(62, "navy", "cream")
+        sp.r(0, y0, W, y0 + WALL, C("cream", 1)); sp.hl(0, W, y0 + 1, C("cream", 0))
+        # timber frame
+        for x in (0, 38, 76, W - 42, W - 5): sp.r(x, y0, x + 4, y0 + WALL, C("darkwood", 1)); sp.vl(x, y0, y0 + WALL, C("darkwood", 0))
+        sp.r(0, y0 + 2, W, y0 + 6, C("darkwood", 1)); sp.r(0, y0 + WALL - 9, W, y0 + WALL - 5, C("darkwood", 1))
+        sp.line((5, y0 + 7), (37, y0 + WALL - 10), C("darkwood", 1), 2)
+        sp.line((W - 6, y0 + 7), (W - 41, y0 + WALL - 10), C("darkwood", 1), 2)
+        plank_door(W // 2 - 11, y0 + 16, 22, 38, "red", "darkwood")
+        for wx in (14, W - 40):
+            window(sp, wx, y0 + 18, 24, 20, "darkwood", lit=wx < W // 2)
+            flower_box(wx - 2, y0 + 39, 28, "rose")
+        sp.r(0, y0 + WALL - 5, W, y0 + WALL, C("stone", 2)); sp.hl(0, y0 and W, y0 + WALL - 5, C("stone", 1))
+        steps(W // 2)
+        # hanging sign
+        sp.r(W // 2 + 24, y0 + 10, W // 2 + 26, y0 + 14, C("iron", 3)); sp.box(W // 2 + 18, y0 + 14, W // 2 + 34, y0 + 24, "wood")
+    else:
+        # white townhouse, red hip roof, striped shop-style awning, bay window
+        chimney(112, "terra")
+        hip_roof("red")
+        sp.r(0, y0, W, y0 + WALL, C("white", 1))
+        bricks(sp, 0, y0 + 2, W, y0 + WALL - 6, "white", 6, 12)
+        sp.r(0, y0, W, y0 + 3, C("red", 3))
+        # cornice band
+        sp.r(0, y0 + 4, W, y0 + 7, C("terra", 1)); sp.hl(0, W, y0 + 4, C("terra", 0))
+        plank_door(W // 2 - 11, y0 + 16, 22, 38, "teal", "white", arched=True)
+        for wx in (12, W - 46):
+            window(sp, wx, y0 + 22, 32, 20, "white", shutters="red")
+            awning(sp, wx - 3, wx + 35, y0 + 12, 9, "red", "white")
+            flower_box(wx - 1, y0 + 43, 34, "gold")
+        sp.r(0, y0 + WALL - 6, W, y0 + WALL, C("stone", 2)); sp.hl(0, W, y0 + WALL - 6, C("stone", 1))
+        steps(W // 2, 38)
+        # round window in roof
+        sp.el(70, top + 28, 90, top + 48, C("white", 1)); sp.el(73, top + 31, 87, top + 45, C("glass", 2)); sp.p(76, top + 34, C("glass", 0))
     return bldg(ink_edges(sp.im), W, 76)
 
 def supermarket():
+    """Neighbourhood supermarket storefront: brick parapet, big lit sign, striped awning, warm shop windows
+    showing shelves of goods, crates of produce and potted plants by the double doors."""
     W, WALL, RD = 288, 84, 66
     sp = Spr(W, WALL + RD + 26)
     top = 26
-    flat_roof(sp, 0, top, W, top + RD, "stone", "white")
-    ac_unit(sp, 30, top + 16); ac_unit(sp, 58, top + 14); vent(sp, 230, top + 20); vent(sp, 244, top + 20)
-    # solar panels
-    for i in range(4):
-        x = 110 + i * 26
-        sp.box(x, top + 14, x + 22, top + 40, "navy")
-        for k in range(1, 4): sp.hl(x + 1, x + 21, top + 14 + k * 6, C("navy", 3))
-        sp.vl(x + 11, top + 15, top + 39, C("navy", 3))
-    # sign on roof edge
-    sp.box(84, 2, 204, top + 12, "emerald" if "emerald" in PAL else "leaf")
-    sp.box(84, 2, 204, top + 12, "leaf"); sp.frame(84, 2, 204, top + 12, C("leaf", 3))
-    text_c(sp, 144, 9, "SUPERMARKET", C("white", 0), F5, 1, C("leaf", 3))
-    sp.p(92, 12, C("gold", 0)); sp.p(196, 12, C("gold", 0))
+    # flat roof with a brick parapet and coping
+    sp.r(0, top, W, top + RD, C("slate", 2))
+    for y in range(top + 8, top + RD - 6, 9):
+        sp.hl(6, W - 6, y, C("slate", 3))
+    for i in range(3):
+        x = 112 + i * 24
+        sp.box(x, top + 16, x + 20, top + 40, "navy")
+        for k in range(1, 4): sp.hl(x + 1, x + 19, top + 16 + k * 6, C("cyan", 3))
+        sp.vl(x + 10, top + 17, top + 39, C("navy", 3)); sp.hl(x + 1, x + 8, top + 18, C("glass", 1))
+    ac_unit(sp, 30, top + 18); ac_unit(sp, 56, top + 16)
+    vent(sp, 226, top + 22); vent(sp, 242, top + 22)
+    # parapet walls
+    bricks(sp, 0, top - 8, W, top + 8, "terra", 5, 11)
+    sp.r(0, top - 11, W, top - 7, C("cream", 1)); sp.hl(0, W, top - 11, C("cream", 0)); sp.hl(0, W, top - 8, C("terra", 3))
+    bricks(sp, 0, top + RD - 8, W, top + RD, "terra", 5, 11)
+    sp.r(0, top + RD - 10, W, top + RD - 8, C("cream", 2))
+    # big sign board with a wooden frame and bulbs
+    sp.box(70, 0, 218, top + 6, "darkwood")
+    sp.r(74, 3, 214, top + 3, C("leaf", 2)); sp.r(76, 5, 212, top + 1, C("leaf", 1)); sp.hl(76, 212, 5, C("leaf", 0))
+    text_c(sp, 144, 10, "SUPERMARKET", C("white", 0), F5, 2, C("leaf", 3))
+    for x in range(78, 212, 10): sp.p(x, top + 1, C("gold", 0)); sp.p(x, 4, C("gold", 0))
+    # little crystal emblem on the sign ends
+    for x in (66, 216):
+        sp.poly([(x + 3, 2), (x + 7, 8), (x + 3, 16), (x - 1, 8)], C("cyan", 1)); sp.poly([(x + 3, 2), (x + 3, 16), (x - 1, 8)], C("cyan", 0))
     y0 = top + RD
-    sp.box(0, y0, W, y0 + WALL, "cream")
-    sp.r(0, y0, W, y0 + 6, C("leaf", 2)); sp.hl(0, W, y0, C("leaf", 1))
-    awning(sp, 4, W - 4, y0 + 6, 12, "leaf")
-    # glass storefront
-    sp.box(12, y0 + 26, W - 12, y0 + WALL - 8, "iron")
-    for i, x in enumerate(range(16, W - 16, 32)):
-        sp.r(x, y0 + 30, x + 28, y0 + WALL - 10, C("glass", 1)); sp.r(x, y0 + 30, x + 28, y0 + 33, C("glass", 2))
-        sp.line((x + 3, y0 + WALL - 13), (x + 14, y0 + 33), C("glass", 0))
-        # shelves seen inside
-        for k in range(2):
-            yy = y0 + 46 + k * 12
-            sp.hl(x + 2, x + 26, yy, C("wood", 2))
-            for j in range(x + 3, x + 25, 4): sp.r(j, yy - 4, j + 3, yy, C(["red", "gold", "leaf", "orange"][(i + j + k) % 4], 1))
-    door(sp, W // 2 - 20, y0 + 32, 40, 44, m="iron", frame="leaf", double=True, glass=True)
-    sp.r(0, y0 + WALL - 6, W, y0 + WALL, C("stone", 2)); sp.hl(0, W, y0 + WALL - 6, C("stone", 1))
+    # facade: warm cream plaster over a brick base
+    sp.r(0, y0, W, y0 + WALL, C("cream", 1)); sp.hl(0, W, y0 + 1, C("cream", 0))
+    bricks(sp, 0, y0 + WALL - 14, W, y0 + WALL, "terra", 5, 11)
+    sp.hl(0, W, y0 + WALL - 15, C("cream", 3))
+    # fascia board
+    sp.r(0, y0, W, y0 + 7, C("leaf", 2)); sp.hl(0, W, y0, C("leaf", 1)); sp.hl(0, W, y0 + 6, C("leaf", 3))
+    for x in range(6, W, 12): sp.p(x, y0 + 3, C("gold", 0))
+    awning(sp, 4, W - 4, y0 + 7, 13, "leaf", "white")
+    # shop windows with wooden frames, lit interior and stocked shelves
+    def shop_window(x, w):
+        y = y0 + 26; h = WALL - 40
+        sp.r(x - 3, y - 3, x + w + 3, y + h + 3, C("darkwood", 1)); sp.frame(x - 3, y - 3, x + w + 3, y + h + 3, C("darkwood", 3))
+        sp.hl(x - 2, x + w + 2, y - 2, C("darkwood", 0))
+        sp.r(x, y, x + w, y + h, C("glass", 2))
+        sp.r(x, y, x + w, y + 4, C("glass", 3))
+        # shelves
+        for k in range(3):
+            yy = y + 12 + k * 11
+            if yy > y + h - 3: break
+            sp.r(x + 2, yy, x + w - 2, yy + 2, C("wood", 2)); sp.hl(x + 2, x + w - 2, yy, C("wood", 1))
+            for j, gx in enumerate(range(x + 3, x + w - 5, 6)):
+                m = ["red", "gold", "leaf", "orange", "rose", "cyan"][(j + k + x // 7) % 6]
+                sp.r(gx, yy - 6, gx + 4, yy, C(m, 1)); sp.hl(gx, gx + 4, yy - 6, C(m, 0)); sp.p(gx + 3, yy - 3, C(m, 2))
+        # glass reflection streaks
+        sp.line((x + 4, y + h - 2), (x + 14, y + 2), C("glass", 0))
+        sp.line((x + 9, y + h - 2), (x + 19, y + 2), C("glass", 1))
+        # sill
+        sp.r(x - 4, y + h + 3, x + w + 4, y + h + 6, C("stone", 1)); sp.hl(x - 4, x + w + 4, y + h + 3, C("stone", 0))
+    shop_window(12, 84)
+    shop_window(W - 96, 84)
+    # entrance: double glass doors in a wooden surround, with a transom
+    dx = W // 2
+    sp.r(dx - 30, y0 + 24, dx + 30, y0 + WALL - 6, C("darkwood", 1)); sp.frame(dx - 30, y0 + 24, dx + 30, y0 + WALL - 6, C("darkwood", 3))
+    sp.r(dx - 26, y0 + 28, dx + 26, y0 + 36, C("glass", 2)); sp.hl(dx - 26, dx + 26, y0 + 28, C("glass", 3))
+    text_c(sp, dx, y0 + 29, "OPEN", C("gold", 0), F3, 1)
+    for side in (-1, 1):
+        x = dx if side > 0 else dx - 24
+        sp.r(x, y0 + 38, x + 24, y0 + WALL - 8, C("glass", 1)); sp.r(x, y0 + 38, x + 24, y0 + 41, C("glass", 2))
+        sp.line((x + 3, y0 + WALL - 10), (x + 12, y0 + 42), C("glass", 0))
+        sp.r(x + (20 if side < 0 else 2), y0 + 52, x + (22 if side < 0 else 4), y0 + 60, C("gold", 0))
+    sp.vl(dx, y0 + 38, y0 + WALL - 8, C("darkwood", 3))
+    sp.r(dx - 32, y0 + WALL - 6, dx + 32, y0 + WALL - 2, C("stone", 1)); sp.hl(dx - 32, dx + 32, y0 + WALL - 6, C("stone", 0))
+    # produce crates and potted plants flanking the door
+    for cx, m in ((dx - 44, "orange"), (dx + 36, "red")):
+        sp.box(cx, y0 + WALL - 22, cx + 12, y0 + WALL - 14, "wood")
+        for i in range(3): sp.el(cx + 1 + i * 4, y0 + WALL - 26, cx + 5 + i * 4, y0 + WALL - 21, C(m, 1)); sp.p(cx + 2 + i * 4, y0 + WALL - 25, C(m, 0))
+    for px_ in (3, W - 13):
+        sp.box(px_, y0 + WALL - 20, px_ + 10, y0 + WALL - 13, "terra")
+        sp.el(px_ - 3, y0 + WALL - 34, px_ + 13, y0 + WALL - 19, C("leaf", 2)); sp.el(px_ - 1, y0 + WALL - 36, px_ + 10, y0 + WALL - 23, C("leaf", 1)); sp.p(px_ + 3, y0 + WALL - 32, C("leaf", 0))
     return bldg(ink_edges(sp.im), W, 72)
+
 
 def tool_shop():
     W, WALL, RD = 224, 76, 64

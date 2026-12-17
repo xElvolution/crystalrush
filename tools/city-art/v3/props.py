@@ -474,3 +474,25 @@ def sandbox():
     sp.box(34, 12, 42, 18, "red"); sp.line((42, 13), (46, 10), C("iron", 1))
     sp.el(12, 16, 22, 22, C("sand", 2)); sp.p(14, 16, C("sand", 0))
     return fin(sp, 28, 33, None, (-28, -10, 56, 10))
+
+
+def community_board(label="GUILD", accent="teal"):
+    """Community notice board for an occupation guild: wooden posts, coloured header with the guild name,
+    pinned notes, a roster sheet and the guild emblem."""
+    sp = Spr(84, 74)
+    for x in (6, 72):
+        sp.box(x, 10, x + 6, 74, "darkwood"); sp.vl(x + 1, 12, 72, C("wood", 2))
+    sp.box(0, 2, 84, 14, accent); sp.hl(0, 84, 2, C(accent, 0)); sp.hl(0, 84, 13, C(accent, 3))
+    sp.poly([(0, 2), (42, -6), (84, 2)], C(accent, 0))
+    text_c(sp, 42, 5, label, C("white", 0), F3, 1, C(accent, 3))
+    sp.box(4, 16, 80, 58, "wood"); sp.frame(4, 16, 80, 58, C("darkwood", 2))
+    for i, (x, y, w, h) in enumerate([(8, 20, 16, 16), (27, 22, 14, 14), (60, 19, 16, 18), (10, 40, 18, 14), (31, 39, 15, 15)]):
+        m = ["white", "sand", "white", "gold", "sand"][i]
+        sp.box(x, y, x + w, y + h, m)
+        for k in range(3): sp.hl(x + 2, x + w - 2, y + 4 + k * 3, C(m, 3))
+        sp.p(x + w // 2, y + 1, C("red", 1))
+    # roster sheet with a gem seal
+    sp.box(49, 38, 76, 55, "cream")
+    for k in range(4): sp.hl(52, 70 - (k % 2) * 4, 41 + k * 3, C("slate", 2))
+    sp.poly([(70, 48), (74, 52), (70, 56), (66, 52)], C(accent, 1))
+    return fin(sp, 42, 74, (0, 0, 40, 4), (-40, -6, 80, 6))

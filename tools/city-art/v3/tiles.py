@@ -182,6 +182,25 @@ class Tiles:
     def t_v(self, sp, nb, var, tx, ty):
         """cave floor"""
         sp.r(0, 0, T, T, C("cave", 0))
+        # stone slab variation: some tiles read as worn grey stone, some as darker rock, with slab seams
+        slab = ((tx * 7 + ty * 13) ^ (tx * ty)) % 5
+        if slab == 0:
+            sp.r(0, 0, T, T, C("rock", 3))
+            sp.hl(0, T, 0, C("rock", 2)); sp.vl(0, 0, T, C("rock", 2))
+            sp.hl(0, T, T - 1, C("cave", 3)); sp.vl(T - 1, 0, T, C("cave", 3))
+            sp.r(4, 5, 12, 8, C("rock", 2)); sp.r(18, 20, 27, 23, C("rock", 2))
+        elif slab == 2:
+            sp.r(0, 0, T, T, C("cave", 1))
+            sp.hl(0, T, 16, C("cave", 2)); sp.vl(16, 0, 16, C("cave", 2)); sp.vl(8, 16, T, C("cave", 2))
+            sp.hl(1, 15, 1, C("rock", 3)); sp.hl(17, 31, 17, C("rock", 3))
+        elif slab == 4:
+            sp.r(2, 2, T - 2, T - 2, C("cave", 1))
+            sp.line((6, 24), (14, 18), C("cave", 3)); sp.line((14, 18), (22, 21), C("cave", 3))
+        # crystal flecks glinting in the floor
+        if (tx * 3 + ty * 5) % 7 == 0:
+            fx, fy = 6 + (tx * 5) % 18, 6 + (ty * 7) % 18
+            m = "cyan" if (tx + ty) % 2 else "violet"
+            sp.p(fx, fy, C(m, 1)); sp.p(fx + 1, fy, C(m, 0)); sp.p(fx, fy + 1, C(m, 2)); sp.p(fx - 1, fy, C(m, 2))
         h = (tx * 73856093) ^ (ty * 19349663)
         for k in range(5):
             h = (h * 1103515245 + 12345) & 0x7fffffff

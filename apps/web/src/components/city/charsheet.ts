@@ -4,7 +4,7 @@
 export type Action = "walk" | "mine" | "fish" | "farm";
 export type BodyType = "m" | "f";
 export type HairStyle = "messy" | "shaggy" | "braid";
-export type Outfit = "miner" | "fisher" | "farmer" | "mayor" | "councillor" | "cashier" | "smith" | "clerk" | "usher";
+export type Outfit = "miner" | "miner_b" | "miner_c" | "fisher" | "fisher_b" | "fisher_c" | "farmer" | "farmer_b" | "farmer_c" | "mayor" | "councillor" | "cashier" | "smith" | "clerk" | "usher";
 export type Hat = "hardhat" | "beanie" | "straw" | "tophat" | null;
 
 export interface Look { bt: BodyType; skin: number; hair: HairStyle; hairColor: string; outfit: Outfit; hat: Hat }
@@ -67,6 +67,126 @@ function recolor(im: HTMLImageElement, r: string) {
   return c;
 }
 
+type RGBA = [number, number, number, number];
+const INK: RGBA = [32, 24, 46, 255];
+const HS = 1.42, BS = 0.74;
+const hws = (hs: number) => 1 + (hs - 1) * 0.7;
+
+function nnScale(src: Uint8ClampedArray, sx: number, sy: number) {
+  const nw = Math.max(1, Math.round(64 * sx)), nh = Math.max(1, Math.round(64 * sy));
+  const out = new Uint8ClampedArray(nw * nh * 4);
+  for (let y = 0; y < nh; y++) {
+    const yy = Math.min(63, Math.floor((y + 0.5) / sy));
+    for (let x = 0; x < nw; x++) {
+      const xx = Math.min(63, Math.floor((x + 0.5) / sx));
+      const i = (yy * 64 + xx) * 4, j = (y * nw + x) * 4;
+      out[j] = src[i]; out[j + 1] = src[i + 1]; out[j + 2] = src[i + 2]; out[j + 3] = src[i + 3];
+    }
+  }
+  return { d: out, w: nw, h: nh };
+}
+function place(dst: Uint8ClampedArray, src: { d: Uint8ClampedArray; w: number; h: number }, ox: number, oy: number) {
+  for (let y = 0; y < src.h; y++) for (let x = 0; x < src.w; x++) {
+    const j = (y * src.w + x) * 4; if (!src.d[j + 3]) continue;
+    const X = ox + x, Y = oy + y; if (X < 0 || Y < 0 || X >= 64 || Y >= 64) continue;
+    const i = (Y * 64 + X) * 4; dst[i] = src.d[j]; dst[i + 1] = src.d[j + 1]; dst[i + 2] = src.d[j + 2]; dst[i + 3] = src.d[j + 3];
+  }
+}
+function bbox(d: Uint8ClampedArray) {
+  let x0 = 64, y0 = 64, x1 = -1, y1 = -1;
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) if (d[(y * 64 + x) * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return x1 < 0 ? null : { x0, y0, x1: x1 + 1, y1: y1 + 1 };
+}
+function px(cv: Uint8ClampedArray, x: number, y: number, c: number[]) { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= 64 || y >= 64) return; const i = (y * 64 + x) * 4; cv[i] = c[0]; cv[i + 1] = c[1]; cv[i + 2] = c[2]; cv[i + 3] = 255; }
+
+/** Bold hair silhouettes on the enlarged head, so every style and colour reads clearly in all four directions. */
+function extraHair(cv: Uint8ClampedArray, style: HairStyle, col: number, rp: number[][], x0: number, x1: number, top: number) {
+  const [hi, ba, sh, dk, dd] = rp;
+  const W = x1 - x0, cx = Math.floor((x0 + x1) / 2);
+  const rect = (xa: number, ya: number, xb: number, yb: number, c: number[]) => { for (let y = ya; y < yb; y++) for (let x = xa; x < xb; x++) px(cv, x, y, c); };
+  if (style === "messy") {
+    const spikes: [number, number][] = [[0.08, 3], [0.3, 5], [0.52, 6], [0.74, 4], [0.92, 3]];
+    for (const [fx, hgt] of spikes) {
+      const sx = Math.floor(x0 + fx * W); const lean = fx < 0.5 ? -1 : 1;
+      for (let k = 0; k < hgt; k++) { const y = top + 1 - k; const x = sx + (k >= hgt - 2 ? lean : 0); px(cv, x, y, k < hgt - 1 ? ba : hi); px(cv, x + 1, y, k > 0 ? sh : ba); }
+      px(cv, sx, top + 1 - hgt + 1, hi);
+    }
+  } else if (style === "shaggy") {
+    for (let x = x0 - 1; x < x1 + 1; x++) {
+      const d = Math.abs(x - cx) / (W / 2 + 1); const hgt = Math.round(4 * (1 - d * d)) + 1;
+      for (let k = 0; k < hgt; k++) px(cv, x, top - k, k === hgt - 1 ? hi : k > 0 ? ba : sh);
+    }
+    for (const side of [x0 - 2, x0 - 1, x1, x1 + 1]) for (let y = top + 2; y < top + 13; y++) px(cv, side, y, side === x0 - 1 || side === x1 ? ba : sh);
+  } else {
+    const side = col !== 1 ? -1 : 1;
+    const bx = col === 2 ? cx + 4 : side < 0 ? x0 - 2 : x1 + 1;
+    for (let x = x0; x < x1; x++) { const d = Math.abs(x - cx) / (W / 2 + 1); const hgt = Math.round(3 * (1 - d * d)) + 1; for (let k = 0; k < hgt; k++) px(cv, x, top - k, k === hgt - 1 ? hi : ba); }
+    rect(bx - 1, top + 3, bx + 3, top + 7, ba); rect(bx, top + 3, bx + 2, top + 5, hi);
+    for (let k = 0; k < 9; k++) { const y = top + 7 + k; const off = Math.floor(k / 2) % 2 === 0 ? 0 : side < 0 ? 1 : -1; px(cv, bx + off, y, ba); px(cv, bx + 1 + off, y, sh); px(cv, bx - 1 + off, y, k % 2 ? sh : ba); }
+    px(cv, bx, top + 16, dd); px(cv, bx + 1, top + 16, dk);
+  }
+}
+function outlineFrame(cv: Uint8ClampedArray) {
+  const al = (x: number, y: number) => x >= 0 && y >= 0 && x < 64 && y < 64 && cv[(y * 64 + x) * 4 + 3] > 0;
+  const add: number[] = [];
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+    if (al(x, y)) continue;
+    let nb = false;
+    for (let dy = -1; dy <= 1 && !nb; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && al(x + dx, y + dy)) { nb = true; break; }
+    if (nb) add.push(y * 64 + x);
+  }
+  for (const i of add) { cv[i * 4] = INK[0]; cv[i * 4 + 1] = INK[1]; cv[i * 4 + 2] = INK[2]; cv[i * 4 + 3] = 255; }
+}
+
+/** Restyle one composed 64x64 frame into the chunky, big-headed look: head enlarged, body shortened, bold hair on top. */
+function chibiFrame(parts: { d: Uint8ClampedArray; kind: string | null }[], style: HairStyle, col: number, hairRamp: number[][]) {
+  const body = parts.find((p) => p.kind === "skin")!.d;
+  const bb = bbox(body); if (!bb) return new Uint8ClampedArray(64 * 64 * 4);
+  const feet = bb.y1, neck = bb.y0 + 17, cx = 32;
+  const canvas = new Uint8ClampedArray(64 * 64 * 4);
+  const bodyTopNew = feet - Math.round((feet - neck) * BS);
+  const split = (d: Uint8ClampedArray, head: boolean) => {
+    const o = new Uint8ClampedArray(64 * 64 * 4);
+    for (let y = 0; y < 64; y++) { const keep = head ? y < neck : y >= neck; if (keep) o.set(d.subarray(y * 256, y * 256 + 256), y * 256); }
+    return o;
+  };
+  const cropRows = (d: Uint8ClampedArray, y0: number, y1: number) => {
+    const h = Math.max(1, y1 - y0); const o = new Uint8ClampedArray(64 * h * 4);
+    for (let y = 0; y < h; y++) { const sy = y0 + y; if (sy >= 0 && sy < 64) o.set(d.subarray(sy * 256, sy * 256 + 256), y * 256); }
+    return { d: o, w: 64, h };
+  };
+  const scaleRows = (seg: { d: Uint8ClampedArray; w: number; h: number }, sx: number, sy: number) => {
+    const nw = Math.max(1, Math.round(seg.w * sx)), nh = Math.max(1, Math.round(seg.h * sy));
+    const out = new Uint8ClampedArray(nw * nh * 4);
+    for (let y = 0; y < nh; y++) { const yy = Math.min(seg.h - 1, Math.floor((y + 0.5) / sy)); for (let x = 0; x < nw; x++) { const xx = Math.min(seg.w - 1, Math.floor((x + 0.5) / sx)); const i = (yy * seg.w + xx) * 4, j = (y * nw + x) * 4; out[j] = seg.d[i]; out[j + 1] = seg.d[i + 1]; out[j + 2] = seg.d[i + 2]; out[j + 3] = seg.d[i + 3]; } }
+    return { d: out, w: nw, h: nh };
+  };
+  for (const p of parts) {
+    const bot = split(p.d, false);
+    if (!bbox(bot)) continue;
+    const sc = scaleRows(cropRows(bot, neck, feet), 1, BS);
+    place(canvas, sc, 0, feet - sc.h);
+  }
+  let hairBox: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  for (const p of parts) {
+    const top = split(p.d, true);
+    if (!bbox(top)) continue;
+    if (p.kind === "hair") hairBox = bbox(top);
+    const seg = cropRows(top, 0, neck + 1);
+    const sc = scaleRows(seg, hws(HS), HS);
+    place(canvas, sc, Math.round(cx - cx * hws(HS)), Math.round(bodyTopNew + 2 - (neck + 1) * HS));
+  }
+  if (hairBox) {
+    const sx = hws(HS), hx = Math.round(cx - cx * sx);
+    extraHair(canvas, style, col, hairRamp, hx + Math.round(hairBox.x0 * sx), hx + Math.round(hairBox.x1 * sx), Math.round(bodyTopNew + 2 - (neck + 1) * HS) + Math.round(hairBox.y0 * HS));
+  }
+  outlineFrame(canvas);
+  return canvas;
+}
+void nnScale;
+
+const PLAYER_GEAR_OFF = (l: Look) => l.hat !== "tophat";
+
 const sheetCache = new Map<string, Promise<HTMLCanvasElement>>();
 export function lookKey(l: Look, a: Action) { return [l.bt, l.skin, l.hair, l.hairColor, l.outfit, l.hat ?? "-", a].join("."); }
 
@@ -77,24 +197,39 @@ export function composeSheet(l: Look, action: Action = "walk"): Promise<HTMLCanv
   if (p) return p;
   p = (async () => {
     const tool = action !== "walk";
-    const names = [
+    const names: (string | null)[] = [
       tool ? "toolback_" + l.bt + "_" + action : null,
       "body_" + l.bt + "_" + action,
       "outfit_" + l.outfit + "_" + l.bt + "_" + action,
       "face_" + l.bt + "_" + action,
       "hair_" + l.hair + "_" + action,
-      l.hat ? "hat_" + l.hat + "_" + action : null,
+      l.hat && !PLAYER_GEAR_OFF(l) ? "hat_" + l.hat + "_" + action : null,
       tool ? "toolfront_" + l.bt + "_" + action : null,
     ];
+    const kinds = [null, "skin", null, null, "hair", "hat", null];
     const ims = await Promise.all(names.map((n) => (n ? img(n) : Promise.resolve(null))));
-    const c = document.createElement("canvas"); c.width = 256; c.height = 256;
-    const x = c.getContext("2d")!; x.imageSmoothingEnabled = false;
+    const layers: { d: Uint8ClampedArray; kind: string | null }[][] = Array.from({ length: 16 }, () => []);
     ims.forEach((im, i) => {
       if (!im) return;
-      if (i === 1) x.drawImage(recolor(im, SKINS[l.skin]?.ramp ?? SKINS[3].ramp), 0, 0);
-      else if (i === 4) x.drawImage(recolor(im, HAIRS[l.hairColor]?.ramp ?? HAIRS.brown.ramp), 0, 0);
-      else x.drawImage(im, 0, 0);
+      let src: HTMLImageElement | HTMLCanvasElement = im;
+      if (i === 1) src = recolor(im, SKINS[l.skin]?.ramp ?? SKINS[3].ramp);
+      else if (i === 4) src = recolor(im, HAIRS[l.hairColor]?.ramp ?? HAIRS.brown.ramp);
+      const c = document.createElement("canvas"); c.width = 256; c.height = 256;
+      const x = c.getContext("2d")!; x.imageSmoothingEnabled = false; x.drawImage(src, 0, 0);
+      const all = x.getImageData(0, 0, 256, 256).data;
+      for (let r = 0; r < 4; r++) for (let col = 0; col < 4; col++) {
+        const f = new Uint8ClampedArray(64 * 64 * 4);
+        for (let y = 0; y < 64; y++) { const o = ((r * 64 + y) * 256 + col * 64) * 4; f.set(all.subarray(o, o + 256), y * 256); }
+        layers[r * 4 + col].push({ d: f, kind: kinds[i] });
+      }
     });
+    const c = document.createElement("canvas"); c.width = 256; c.height = 256;
+    const x = c.getContext("2d")!;
+    const hr = ramp(HAIRS[l.hairColor]?.ramp ?? HAIRS.brown.ramp);
+    for (let r = 0; r < 4; r++) for (let col = 0; col < 4; col++) {
+      const f = chibiFrame(layers[r * 4 + col], l.hair, col, hr);
+      x.putImageData(new ImageData(f, 64, 64), col * 64, r * 64);
+    }
     return c;
   })();
   sheetCache.set(key, p);

@@ -6,6 +6,9 @@ import { sfx } from "./sfx";
 
 export interface Profile { name: string; starter: 1 | 2 | 3; look: Look }
 
+const OUTFIT_NAMES: Record<string, string> = { miner: "Copper", miner_b: "Teal", miner_c: "Ember", fisher: "Sunset", fisher_b: "Sea Green", fisher_c: "Harbour", farmer: "Meadow", farmer_b: "Denim", farmer_c: "Berry" };
+const OUTFIT_SWATCH: Record<string, string> = { miner: "#c8743a", miner_b: "#2fa3a0", miner_c: "#c8402f", fisher: "#e8a33a", fisher_b: "#3f9a6a", fisher_c: "#2f5fa8", farmer: "#6fae3a", farmer_b: "#3d6aa8", farmer_c: "#b0417a" };
+
 type Mode = "cycle" | "rotate" | "walk" | "idle";
 const DIRS = ["down", "right", "up", "left"] as const;
 const COL: Record<string, number> = { down: 0, left: 1, up: 2, right: 3 };
@@ -75,6 +78,9 @@ export default function Onboarding({ onDone, initial }: { onDone: (p: Profile) =
   const [step, setStep] = useState(1);
   const [tall, setTall] = useState(false);
   const [hover, setHover] = useState(0);
+  const [typing, setTyping] = useState(false);
+  const [vv, setVv] = useState<{ top: number; height: number } | null>(null);
+  const [outfit, setOutfit] = useState(initial?.look.outfit ?? "");
   useEffect(() => { const f = () => setTall(window.innerHeight >= 680 && window.innerWidth >= 900); f(); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
   const [name, setName] = useState(initial?.name ?? "");
   const [starter, setStarter] = useState<1 | 2 | 3>(initial?.starter ?? 1);
@@ -82,21 +88,38 @@ export default function Onboarding({ onDone, initial }: { onDone: (p: Profile) =
   const [skin, setSkin] = useState(base.look.skin);
   const [hair, setHair] = useState<HairStyle>(base.look.hair);
   const [hairColor, setHairColor] = useState(base.look.hairColor);
-  const look: Look = { ...base.look, skin, hair, hairColor };
+  const look: Look = { ...base.look, skin, hair, hairColor, outfit: (outfit && outfit.startsWith(base.look.outfit) ? outfit : base.look.outfit) as Look["outfit"] };
+
+  // Phone keyboards shrink the visual viewport and cover the name field. Track it (resize + scroll) and the
+  // input focus, and pin the name form to the top of whatever part of the screen is still visible.
+  useEffect(() => {
+    const v = window.visualViewport;
+    const f = () => {
+      const top = v ? v.offsetTop : 0, height = v ? v.height : window.innerHeight;
+      setVv({ top, height });
+    };
+    f();
+    v?.addEventListener("resize", f); v?.addEventListener("scroll", f); window.addEventListener("resize", f);
+    return () => { v?.removeEventListener("resize", f); v?.removeEventListener("scroll", f); window.removeEventListener("resize", f); };
+  }, []);
+  const touch = typeof window !== "undefined" && (window.matchMedia("(pointer: coarse)").matches || window.innerHeight < 520);
+  const kb = step === 1 && ((typing && touch) || (!!vv && vv.height < window.innerHeight - 60) || (!!vv && vv.height < 280 && window.innerHeight < 520));
+
   const clean = name.replace(/[^\p{L}\p{N} _.-]/gu, "").trim().slice(0, 16);
 
-  const pick = (id: 1 | 2 | 3) => { const s = STARTERS.find((q) => q.id === id)!; setStarter(id); setSkin(s.look.skin); setHair(s.look.hair); setHairColor(s.look.hairColor); sfx.tick(); };
+  const pick = (id: 1 | 2 | 3) => { const s = STARTERS.find((q) => q.id === id)!; setStarter(id); setSkin(s.look.skin); setHair(s.look.hair); setHairColor(s.look.hairColor); setOutfit(s.look.outfit); sfx.tick(); };
 
   return (
-    <div className="cr-ob-wrap absolute inset-0 z-40 flex items-center justify-center overflow-y-auto p-3 sm:p-6">
+    <div className={"cr-ob-wrap absolute inset-0 z-40 flex items-center justify-center overflow-y-auto p-3 sm:p-6 " + (kb ? "cr-ob-kb" : "")}
+      style={kb && vv ? { top: vv.top, height: vv.height, bottom: "auto" } : undefined}>
       {step === 1 && (
         <Panel step={1} title="What should the town call you?">
-          <div className="flex flex-1 flex-col items-center justify-center gap-4 py-2 sm:flex-row sm:gap-10">
-            <div className="cr-stage"><CharPreview look={look} mode="cycle" action={base.action} scale={tall ? 4 : 3} /></div>
+          <div className="cr-name-body flex flex-1 flex-col items-center justify-center gap-4 py-2 sm:flex-row sm:gap-10">
+            <div className="cr-stage cr-name-stage"><CharPreview look={look} mode="cycle" action={base.action} scale={tall ? 4 : 3} /></div>
             <form className="flex w-full max-w-[420px] flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (clean.length >= 2) { sfx.tick(); setStep(2); } }}>
               <label className="cr-label" htmlFor="cr-name">Settler name</label>
-              <input id="cr-name" autoFocus maxLength={16} value={name} onChange={(e) => setName(e.target.value)} placeholder="Type a name" className="cr-input" autoComplete="off" spellCheck={false} />
-              <div className="cr-hint">2 to 16 letters. Other players see it above your head.</div>
+              <input id="cr-name" maxLength={16} value={name} onChange={(e) => setName(e.target.value)} placeholder="Type a name" className="cr-input" autoComplete="off" spellCheck={false} enterKeyHint="go" onPointerDown={() => setTyping(true)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} />
+              <div className="cr-hint cr-name-hint">2 to 16 letters. Other players see it above your head.</div>
               <button type="submit" disabled={clean.length < 2} className="cr-cta cr-cta-primary self-start">Next</button>
             </form>
           </div>
@@ -156,7 +179,14 @@ export default function Onboarding({ onDone, initial }: { onDone: (p: Profile) =
                   ))}
                 </div>
               </div>
-              <div className="cr-hint">Outfits arrive later as collectible items. Your {base.role.toLowerCase()} starts in work clothes.</div>
+              <div>
+                <div className="cr-label">Outfit</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[base.look.outfit, base.look.outfit + "_b", base.look.outfit + "_c"].map((o, i) => (
+                    <button key={o} onClick={() => { setOutfit(o); sfx.tick(); }} className={"cr-opt cr-outfit " + (look.outfit === o ? "on" : "")}><i style={{ background: OUTFIT_SWATCH[o] ?? "#888" }} />{OUTFIT_NAMES[o] ?? "Look " + (i + 1)}</button>
+                  ))}
+                </div>
+              </div>
               <div className="flex justify-end"><button className="cr-cta cr-cta-primary" onClick={() => { sfx.fanfare(); onDone({ name: clean, starter, look }); }}>Enter Crystal Hollow</button></div>
             </div>
           </div>

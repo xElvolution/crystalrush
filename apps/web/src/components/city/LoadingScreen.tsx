@@ -20,22 +20,23 @@ export default function LoadingScreen({ progress, ready, leaving, onPlay, onCont
   }, [ready, onPlay, onContinue]);
   const pct = Math.round(Math.max(0, Math.min(1, progress)) * 100);
   return (
-    <div className={"cr-load absolute inset-0 z-40 overflow-hidden bg-[#0a2a3a] transition-opacity duration-700 " + (leaving ? "pointer-events-none opacity-0" : "opacity-100")} aria-label="CrystalRush loading screen">
+    <div className={"cr-load absolute inset-0 z-40 flex flex-col overflow-hidden bg-[#0a2a3a] transition-opacity duration-700 " + (leaving ? "pointer-events-none opacity-0" : "opacity-100")} aria-label="CrystalRush loading screen">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/city/keyart_v6.jpg" alt="" aria-hidden draggable={false}
-        className="absolute inset-0 hidden h-full w-full scale-110 object-cover blur-xl brightness-[0.55] portrait:block" />
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/city/keyart_v6.jpg" alt="CrystalRush: the farmer, the fisher and the miner" draggable={false}
-        className="cr-kenburns absolute inset-0 h-full w-full object-cover object-[50%_30%] portrait:top-[14%] portrait:h-auto portrait:object-contain portrait:[mask-image:linear-gradient(180deg,#000_70%,transparent_100%)]" />
-      <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(6,30,44,0.18)_0%,rgba(6,30,44,0)_35%,rgba(5,28,34,0.55)_70%,rgba(4,20,26,0.92)_100%)]" />
-
+        className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl brightness-[0.55]" />
+      {/* The art always shows whole (object-contain) inside the space above the controls, so the logo is never cut on short landscape phones. */}
+      <div className="cr-load-stage relative flex min-h-0 flex-1 items-center justify-center px-2 pt-[max(6px,env(safe-area-inset-top))]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/city/keyart_v6.jpg" alt="CrystalRush: the farmer, the fisher and the miner" draggable={false}
+          className="cr-kenburns block h-full w-full object-contain" />
+      </div>
       <div className="pointer-events-none absolute inset-0">
         {[12, 27, 41, 58, 73, 86, 19, 66].map((l, i) => (
           <span key={l} className="cr-spark absolute block" style={{ left: l + "%", bottom: "-4%", animationDelay: (i * 0.9) + "s", width: 4 + (i % 3) * 2, height: 4 + (i % 3) * 2 }} />
         ))}
       </div>
 
-      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center px-5 pb-[max(28px,env(safe-area-inset-bottom))]">
+      <div className="cr-load-ui relative z-10 flex shrink-0 flex-col items-center bg-[linear-gradient(180deg,rgba(4,20,26,0)_0%,rgba(4,20,26,0.82)_38%,rgba(4,20,26,0.96)_100%)] px-5 pb-[max(10px,env(safe-area-inset-bottom))] pt-3">
         <div className="w-full max-w-[560px]">
           {!ready ? (
             <>
@@ -73,8 +74,14 @@ export default function LoadingScreen({ progress, ready, leaving, onPlay, onCont
         </div>
       </div>
       <style>{`
-        .cr-kenburns { animation: crkb 18s ease-in-out infinite alternate; transform-origin: 50% 30%; }
-        @keyframes crkb { from { transform: scale(1.02); } to { transform: scale(1.08); } }
+        .cr-load-stage img { filter: drop-shadow(0 6px 18px rgba(0,0,0,0.45)); }
+        @media (max-height: 460px) {
+          .cr-load-ui { padding-top: 6px; }
+          .cr-load-ui .cr-play { padding-top: 6px; padding-bottom: 6px; font-size: 18px; }
+          .cr-load-ui .mt-4 { margin-top: 6px; }
+          .cr-load-ui .mt-3 { margin-top: 6px; }
+        }
+        @media (max-height: 340px) { .cr-load-ui .mt-4 { font-size: 11px; } }
         .cr-fill { background: linear-gradient(180deg,#b8fff6 0%,#4fd8cf 45%,#1fa8a4 55%,#178a86 100%); box-shadow: inset 0 2px 0 rgba(255,255,255,0.45); }
         .cr-spark { background: #9ff5ee; box-shadow: 0 0 8px #5fe3dc; transform: rotate(45deg); opacity: 0; animation: crsp 7s linear infinite; }
         @keyframes crsp { 0% { transform: translateY(0) rotate(45deg); opacity: 0; } 10% { opacity: .9; } 100% { transform: translateY(-90vh) rotate(45deg); opacity: 0; } }

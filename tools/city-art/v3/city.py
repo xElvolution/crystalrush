@@ -2,7 +2,7 @@
 from scene import Scene, h
 from kit import *
 import props as P, buildings as B, landmarks as L
-from props import S
+from props import S, community_board
 
 def X(t): return t * T
 
@@ -296,11 +296,37 @@ def build_city():
     s.door("door_townhall", "Enter the Town Hall", 1536, 882, 60, 30, kind="door", to="townhall", title="Town Hall")
     s.door("door_market", "Enter the Supermarket", X(9) + 16, X(53) - 20, 40, 22, kind="door", to="market", title="Supermarket")
     s.door("door_tools", "Enter the Tool Shop", X(19) + 16, X(53) - 20, 32, 22, kind="door", to="toolshop", title="Tool Shop")
-    s.door("door_home", "Go home", X(8), X(65) - 20, 28, 22, kind="door", to="home", title="Your House")
+    # ---------------------------------------------------------------- house doors: every home can be walked up to
+    # index 0 on Lantern Lane is the starter cottage (owned). The rest carry a House Deed.
+    HOUSES = [
+        ("starter", "Your Cottage", "home"),
+        ("lantern2", "Lantern Cottage", "cottage"),
+        ("lantern3", "Lantern Lodge", "manor"),
+        ("lantern4", "Brickwell House", "cottage"),
+        ("lantern5", "Willow Townhouse", "villa"),
+        ("lantern6", "Lantern End Cottage", "cottage"),
+        ("orchard1", "Orchard Villa", "villa"),
+        ("orchard2", "Orchard Cottage", "cottage"),
+        ("north1", "Ridge Manor", "manor"),
+        ("north2", "Hilltop Cottage", "cottage"),
+        ("guild1", "Guildside House", "villa"),
+        ("exchange1", "Exchange House", "manor"),
+        ("park1", "Parkside Cottage", "cottage"),
+        ("park2", "Meadow Villa", "villa"),
+        ("park3", "Sunstone Manor", "manor"),
+    ]
+    for i, (x, y, v) in enumerate(houses):
+        hid, hname, interior = HOUSES[i]
+        if i == 0:
+            s.door("door_home", "Go home", x, y - 18, 32, 24, kind="door", to="home", title="Your House", house=hid)
+        else:
+            s.door("deed_" + hid, "Check the deed: " + hname, x, y - 18, 34, 24, kind="deed", house=hid, title=hname, to=interior)
     s.door("door_arena", "Enter the Crystal Arena", X(14) + 16, X(38) + 2, 56, 22, kind="door", to="arena", title="Crystal Arena")
     s.door("talk_board", "Talk to Zara", 1150, 1198, 64, 30, kind="talk", npc="zara", title="Task Board")
     s.door("talk_exchange", "Talk to Ines", X(78), X(18) - 24, 44, 26, kind="talk", npc="ines", title="Crystal Exchange")
     s.door("talk_guild", "Talk to Brann", X(11), X(18) - 24, 44, 26, kind="talk", npc="brann", title="Miners Guild")
+    s.put("community_board_miner", community_board("DEEPVEIN", "orange"), X(16) + 4, X(18) - 2)
+    s.door("board_community_city", "Read the Deepvein Union board", X(16) + 4, X(18) - 20, 60, 26, kind="talk", npc="community", title="Deepvein Union")
     s.door("talk_station", "Talk to Otto", X(41), X(9) - 22, 40, 26, kind="talk", npc="otto", title="Cart Station")
     s.door("exit_mine", "Travel to the Crystal Mine", X(48), X(3) + 10, 72, 34, kind="travel", to="mine", title="Crystal Mine")
     s.door("exit_dock", "Travel to the Fishing Dock", X(1), X(40), 64, X(4), kind="travel", to="dock", title="Fishing Dock")

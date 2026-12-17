@@ -281,6 +281,7 @@ def room(sid, name, tw, th, floor, wall_rows=3, door_x=None, back="city", back_a
                     [0, X(th - 1) + 6, X(dx - 1), X(1)], [X(dx + 1), X(th - 1) + 6, X(tw - dx - 1), X(1)]]
     s.put("doormat", doormat(), X(dx), X(th - 1) + 4, collide=False, shadow=False, sort=0)
     s.door("exit_" + sid, "Go outside", X(dx), X(th - 1) - 14, 64, 26, kind="door", to=back, at=back_at, face=back_face, title=name)
+    if sid == "home": s.interact[-1]["back"] = True
     s.spawn = (X(dx), X(th - 1) - 10)
     return s, dx
 
@@ -593,3 +594,168 @@ def arena_hall():
     return s
 
 SCENES = [townhall, market, toolshop, home, arena_hall]
+
+
+# ------------------------------------------------------------------ city house interiors (deed houses, open for tours)
+def wall_shelf(w=64):
+    """wall shelf with jars and books"""
+    sp = Spr(w, 40)
+    sp.box(0, 22, w, 27, "wood"); sp.r(2, 27, 5, 34, C("darkwood", 1)); sp.r(w - 5, 27, w - 2, 34, C("darkwood", 1))
+    cols = ["cyan", "leaf", "gold", "rose", "orange"]
+    x = 4
+    i = 0
+    while x < w - 8:
+        m = cols[i % 5]
+        if i % 3 == 2:
+            for k in range(3): sp.r(x + k * 3, 8 + (k % 2) * 2, x + k * 3 + 2, 22, C(["red", "navy", "teal"][k], 1))
+            x += 11
+        else:
+            sp.r(x, 12, x + 7, 22, C(m, 1)); sp.hl(x, x + 7, 12, C(m, 0)); sp.r(x + 2, 9, x + 5, 12, C("wood", 2))
+            x += 10
+        i += 1
+    return fin(sp, w // 2, 36, None, None)
+
+def wall_clock():
+    sp = Spr(20, 30)
+    sp.box(2, 0, 18, 20, "darkwood"); sp.el(4, 2, 16, 14, C("cream", 0)); sp.p(10, 8, INK); sp.vl(10, 4, 8, INK); sp.hl(10, 13, 8, INK)
+    sp.r(8, 20, 12, 26, C("gold", 2)); sp.el(6, 25, 14, 30, C("gold", 1))
+    return fin(sp, 10, 20, None, None)
+
+def framed_picture(kind=0):
+    sp = Spr(34, 26)
+    sp.box(0, 0, 34, 26, "gold" if kind % 2 == 0 else "darkwood")
+    sp.r(3, 3, 31, 23, C("glass", 0) if kind % 2 else C("cyan", 0))
+    if kind % 3 == 0:
+        sp.poly([(4, 20), (12, 9), (20, 20)], C("pine", 1)); sp.poly([(14, 20), (23, 7), (30, 20)], C("leaf", 2)); sp.el(24, 5, 29, 10, C("gold", 0))
+    elif kind % 3 == 1:
+        sp.r(3, 15, 31, 23, C("water", 1)); sp.poly([(17, 5), (21, 12), (17, 15), (13, 12)], C("cyan", 1))
+    else:
+        sp.r(3, 16, 31, 23, C("grass", 1)); sp.el(8, 8, 18, 17, C("leaf", 1)); sp.r(12, 14, 14, 20, C("wood", 2))
+    sp.r(3, 20, 31, 23, C("grass", 2) if kind % 3 != 1 else C("water", 2))
+    return fin(sp, 17, 26, None, None)
+
+def floor_plant():
+    sp = Spr(28, 40)
+    sp.box(7, 28, 21, 40, "terra"); sp.hl(7, 21, 28, C("terra", 0)); sp.hl(7, 21, 30, C("terra", 2))
+    for (x, y, r) in [(14, 18, 9), (7, 22, 6), (21, 21, 6), (14, 10, 7)]:
+        sp.el(x - r, y - r + 2, x + r, y + r - 2, C("leaf", 2)); sp.el(x - r + 1, y - r + 1, x + r - 2, y + r - 4, C("leaf", 1))
+    sp.p(11, 12, C("leaf", 0)); sp.p(16, 17, C("leaf", 0))
+    return fin(sp, 14, 40, (0, 0, 12, 3), (-10, -8, 20, 8))
+
+def lamp_stand():
+    sp = Spr(20, 52)
+    sp.r(9, 16, 12, 46, C("darkwood", 1)); sp.vl(9, 16, 46, C("wood", 1))
+    sp.el(3, 44, 18, 52, C("darkwood", 2)); sp.el(4, 44, 17, 49, C("wood", 1))
+    sp.poly([(2, 16), (18, 16), (15, 2), (5, 2)], C("gold", 1)); sp.poly([(5, 2), (10, 2), (9, 16), (3, 16)], C("gold", 0))
+    sp.hl(3, 17, 15, C("gold", 3))
+    return fin(sp, 10, 51, (0, 0, 9, 3), (-7, -5, 14, 5))
+
+def kitchen_counter(w=96):
+    sp = Spr(w, 44)
+    sp.box(0, 12, w, 44, "wood")
+    for x in range(4, w - 2, 24): sp.frame(x, 18, x + 20, 40, C("wood", 3)); sp.p(x + 16, 28, C("gold", 1))
+    sp.r(0, 8, w, 14, C("stone", 1)); sp.hl(0, w, 8, C("stone", 0)); sp.hl(0, w, 13, C("stone", 2))
+    # sink and kettle
+    sp.r(8, 9, 28, 13, C("iron", 2)); sp.r(9, 10, 27, 12, C("iron", 1)); sp.r(17, 3, 19, 9, C("iron", 1))
+    sp.el(w - 30, 1, w - 18, 9, C("teal", 1)); sp.p(w - 26, 3, C("teal", 0)); sp.line((w - 18, 4), (w - 14, 2), C("teal", 2))
+    sp.r(w - 52, 4, w - 42, 9, C("cream", 1))
+    return fin(sp, w // 2, 44, (0, 0, w // 2 - 2, 3), (-w // 2 + 2, -10, w - 4, 10))
+
+def dining_table(w=80):
+    sp = Spr(w, 44)
+    sp.r(4, 34, 9, 44, C("darkwood", 1)); sp.r(w - 9, 34, w - 4, 44, C("darkwood", 1))
+    sp.box(0, 6, w, 36, "wood"); sp.hl(2, w - 2, 8, C("wood", 0))
+    sp.r(8, 12, w - 8, 30, C("cream", 1)); sp.frame(8, 12, w - 8, 30, C("rose", 2))
+    sp.el(w // 2 - 8, 16, w // 2 + 8, 26, C("white", 0)); sp.el(w // 2 - 4, 18, w // 2 + 4, 24, C("orange", 1))
+    sp.r(14, 16, 19, 22, C("glass", 1)); sp.r(w - 20, 16, w - 15, 22, C("glass", 1))
+    return fin(sp, w // 2, 44, (0, 0, w // 2 - 2, 3), (-w // 2 + 4, -8, w - 8, 10))
+
+def sofa(w=80, m="teal"):
+    sp = Spr(w, 40)
+    sp.box(0, 4, w, 26, m); sp.hl(2, w - 2, 6, C(m, 0))
+    sp.box(0, 18, w, 36, m); sp.hl(2, w - 2, 19, C(m, 0))
+    sp.box(0, 10, 10, 36, m); sp.box(w - 10, 10, w, 36, m)
+    sp.vl(w // 2, 20, 34, C(m, 2))
+    sp.r(6, 22, 20, 32, C("gold", 1)); sp.r(w - 20, 22, w - 6, 32, C("rose", 1))
+    sp.r(4, 36, 8, 40, C("darkwood", 1)); sp.r(w - 8, 36, w - 4, 40, C("darkwood", 1))
+    return fin(sp, w // 2, 40, (0, 0, w // 2 - 2, 3), (-w // 2 + 2, -8, w - 4, 8))
+
+def writing_desk():
+    sp = Spr(72, 44)
+    sp.box(0, 12, 72, 22, "wood"); sp.box(2, 22, 20, 44, "wood"); sp.box(52, 22, 70, 44, "wood")
+    sp.frame(4, 26, 18, 33, C("wood", 3)); sp.frame(54, 26, 68, 33, C("wood", 3))
+    sp.r(26, 14, 44, 20, C("white", 0)); sp.hl(28, 40, 16, C("slate", 2)); sp.hl(28, 42, 18, C("slate", 2))
+    sp.r(50, 8, 54, 14, C("cave", 3)); sp.line((52, 8), (58, 2), C("white", 1))
+    sp.box(8, 4, 20, 13, "navy")
+    return fin(sp, 36, 44, (0, 0, 34, 3), (-34, -8, 68, 8))
+
+def deed_plaque(label):
+    sp = Spr(48, 30)
+    sp.box(0, 0, 48, 26, "darkwood"); sp.r(3, 3, 45, 23, C("cream", 1))
+    text_c(sp, 24, 6, label, C("darkwood", 2), F3, 1)
+    sp.poly([(24, 13), (29, 17), (24, 21), (19, 17)], C("cyan", 1)); sp.p(23, 16, C("cyan", 0))
+    return fin(sp, 24, 26, None, None)
+
+def house_interior(sid, name, style):
+    tw, th = (16, 12) if style != "cottage" else (14, 11)
+    s, dx = room(sid, name, tw, th, "o", 3)
+    s.interact[-1]["back"] = True
+    W = X(tw)
+    # warm plank floor already "o"; add wall decor
+    s.put("window_wall", window_wall(), X(3), X(3) + 10, collide=False, shadow=False)
+    s.put("window_wall_b", window_wall(), W - X(3), X(3) + 10, collide=False, shadow=False)
+    s.put("deed_plaque", deed_plaque("DEED"), X(dx), X(3) + 8, collide=False, shadow=False)
+    s.put("clock", wall_clock(), X(dx) + 44, X(3) + 12, collide=False, shadow=False)
+    if style == "cottage":
+        s.put("bed", bed(), X(2) + 8, X(6) + 22)
+        s.put("chest", chest(), X(4) + 14, X(5) + 16)
+        s.put("shelf", wall_shelf(64), X(6) + 8, X(3) + 24, collide=False, shadow=False)
+        s.put("picture", framed_picture(0), X(10), X(3) + 6, collide=False, shadow=False)
+        s.put("kitchen", kitchen_counter(96), X(11) + 16, X(5) + 26)
+        s.put("table", dining_table(72), X(8) + 16, X(8) + 10)
+        s.put("chair", chair(), X(7), X(8) + 14); s.put("chair", chair(), X(10) + 4, X(8) + 14)
+        s.put("rug", rug(112, 60, "rose"), X(dx), X(9) + 8, collide=False, shadow=False, sort=0)
+        s.put("plant", floor_plant(), X(12) + 20, X(9) + 22)
+        s.put("lamp", lamp_stand(), X(1) + 12, X(8) + 24)
+        s.put("wardrobe", wardrobe(), X(2) + 6, X(9) + 26)
+        s.lights += [[X(2) + 12, X(7), 60, "lamp"]]
+    elif style == "villa":
+        s.put("fireplace", fireplace(), X(dx), X(4) + 22)
+        s.put("bookshelf", bookshelf(64), X(3), X(4) + 30)
+        s.put("shelf", wall_shelf(56), X(12) + 16, X(3) + 24, collide=False, shadow=False)
+        s.put("picture", framed_picture(1), X(6), X(3) + 6, collide=False, shadow=False)
+        s.put("picture_b", framed_picture(2), X(10), X(3) + 6, collide=False, shadow=False)
+        s.put("sofa", sofa(88, "teal"), X(5), X(7) + 18)
+        s.put("table", table(56), X(5), X(9) + 4)
+        s.put("desk", writing_desk(), X(12) + 8, X(6) + 24)
+        s.put("chair", chair(), X(12) + 8, X(7) + 30)
+        s.put("trophy_case", trophy_case(), X(13) + 20, X(9) + 30)
+        s.put("rug", rug(128, 72, "navy"), X(5) + 8, X(9) + 16, collide=False, shadow=False, sort=0)
+        s.put("plant", floor_plant(), X(1) + 18, X(9) + 20)
+        s.put("plant_b", floor_plant(), X(14) + 16, X(5) + 24)
+        s.put("lamp", lamp_stand(), X(9) + 8, X(7) + 10)
+        s.lights += [[X(dx), X(5), 80, "forge"], [X(9) + 8, X(6), 50, "lamp"]]
+    else:
+        s.put("bed", bed(), X(2) + 8, X(6) + 22)
+        s.put("wardrobe", wardrobe(), X(4) + 12, X(5) + 18)
+        s.put("fireplace", fireplace(), X(dx) + 16, X(4) + 22)
+        s.put("bookshelf", bookshelf(64), X(12), X(4) + 30)
+        s.put("bookshelf_b", bookshelf(64), X(14), X(4) + 30)
+        s.put("picture", framed_picture(2), X(6), X(3) + 6, collide=False, shadow=False)
+        s.put("picture_b", framed_picture(0), X(11), X(3) + 6, collide=False, shadow=False)
+        s.put("trophy_case", trophy_case(), X(5) + 16, X(9) + 30)
+        s.put("sofa", sofa(80, "rose"), X(10) + 16, X(8) + 8)
+        s.put("table", dining_table(72), X(10) + 16, X(10))
+        s.put("desk", writing_desk(), X(13) + 8, X(7))
+        s.put("rug", rug(144, 76, "red"), X(dx), X(9) + 8, collide=False, shadow=False, sort=0)
+        s.put("plant", floor_plant(), X(1) + 16, X(9) + 18)
+        s.put("plant_b", floor_plant(), X(15), X(9) + 20)
+        s.put("lamp", lamp_stand(), X(7) + 8, X(6) + 20)
+        s.lights += [[X(dx) + 16, X(5), 80, "forge"]]
+    s.zones.append(dict(name=name, x=0, y=0, w=W, h=X(th)))
+    return s
+
+def cottage(): return house_interior("cottage", "Cottage Interior", "cottage")
+def villa(): return house_interior("villa", "Villa Interior", "villa")
+def manor(): return house_interior("manor", "Manor Interior", "manor")
+SCENES = SCENES + [cottage, villa, manor]

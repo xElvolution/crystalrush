@@ -245,6 +245,11 @@ export class CityEngine {
     this.action = { kind, t: 0, hit: false, onHit, onDone }; return true;
   }
 
+  /** Scripted walk for the entry sequence: the player follows waypoints while the camera stays on them. */
+  cine: { pts: [number, number][]; speed: number } | null = null;
+  walkPath(pts: [number, number][], speed = 1) { this.cine = { pts: pts.map((p) => [...p] as [number, number]), speed }; this.player.path = []; }
+  skipCine() { if (!this.cine) return; const last = this.cine.pts[this.cine.pts.length - 1]; if (last) { this.player.x = last[0]; this.player.y = last[1]; } this.cine = null; this.player.moving = false; }
+
   // ---------------------------------------------------------------- camera
   resize(w: number, h: number, dpr = 1) { this.dpr = dpr; this.vw = w; this.vh = h; this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr); if (this.scene) this.computeZoom(); }
   baseZoom() {
@@ -285,6 +290,14 @@ export class CityEngine {
       const fr = Math.floor(a.t / 0.11);
       if (!a.hit && fr >= 2) { a.hit = true; a.onHit?.(); }
       if (fr >= 4) { this.action = null; a.onDone?.(); }
+    } else if (this.cine) {
+      const p0 = this.cine.pts[0];
+      if (!p0) { this.cine = null; p.moving = false; }
+      else {
+        const dx = p0[0] - p.x, dy = p0[1] - p.y, d = Math.hypot(dx, dy), step = SPEED * this.cine.speed * dt;
+        if (d <= step) { p.x = p0[0]; p.y = p0[1]; this.cine.pts.shift(); if (!this.cine.pts.length) { this.cine = null; p.moving = false; } }
+        else this.moveActor(p, dx, dy, dt, false);
+      }
     } else if (!this.paused) {
       let dx = 0, dy = 0;
       if (k.has("KeyA") || k.has("ArrowLeft")) dx -= 1;
@@ -518,17 +531,35 @@ export class CityEngine {
       for (let d = 0; d < M; d++) {
         const u = (t * 0.7 + d / M + j * 0.13) % 1;
         const px = Math.round(sx + (ex - sx) * u), py = Math.round(sy + (ey - sy) * u - 4 * H * u * (1 - u));
-        if (d % 4 === 0) { c.fillStyle = "#3aa6d6"; c.fillRect(px - 1, py, 4, 3); c.fillStyle = "#d4fcff"; c.fillRect(px, py, 2, 2); c.fillStyle = "#ffffff"; c.fillRect(px, py, 1, 1); }
-        else { c.fillStyle = d % 2 ? "#a8f4ff" : "#72e6f4"; c.fillRect(px, py, 2, 2); }
+        if (d % 4 === 0) { c.fillStyle = "#1f7ca6"; c.fillRect(px - 2, py - 1, 6, 5); c.fillStyle = "#72e6f4"; c.fillRect(px - 1, py, 4, 3); c.fillStyle = "#ffffff"; c.fillRect(px, py, 2, 1); }
+        else { c.fillStyle = "#3aa6d6"; c.fillRect(px - 1, py, 4, 3); c.fillStyle = d % 2 ? "#d4fcff" : "#a8f4ff"; c.fillRect(px, py, 2, 2); }
         if (u > 0.92) { c.fillStyle = "#ffffff"; const k = (u - 0.92) * 12.5; c.fillRect(Math.round(ex - 3 - k * 3), Math.round(ey - 2 - k * 5 + k * k * 4), 1, 1); c.fillRect(Math.round(ex + 3 + k * 3), Math.round(ey - 3 - k * 6 + k * k * 5), 1, 1); }
       }
+    }
+    // solid arcing streams under the droplets so each jet reads as flowing water on a phone
+    for (let j = 0; j < N; j++) {
+      const a = (j / N) * Math.PI * 2 + 0.2, sn = Math.sin(a);
+      if ((sn >= 0) !== front) continue;
+      const sx = f.bx + Math.cos(a) * 11, sy = f.by - 20 + sn * 3;
+      const ex = f.x + Math.cos(a) * f.rx * 0.74, ey = f.y + sn * f.ry * 0.66;
+      const H = 30 + (j % 3) * 5;
+      for (let d = 0; d <= 24; d++) {
+        const u = d / 24;
+        const px = Math.round(sx + (ex - sx) * u), py = Math.round(sy + (ey - sy) * u - 4 * H * u * (1 - u));
+        c.fillStyle = "rgba(58,166,214,0.55)"; c.fillRect(px - 1, py, 3, 2);
+        c.fillStyle = "rgba(168,244,255,0.7)"; c.fillRect(px, py, 1, 1);
+      }
+      // splash crown at the landing point
+      const k = (t * 2.2 + j * 0.3) % 1;
+      c.fillStyle = "rgba(255,255,255," + (0.9 - k * 0.5).toFixed(2) + ")";
+      c.fillRect(Math.round(ex - 3), Math.round(ey - 2 - k * 3), 1, 2); c.fillRect(Math.round(ex + 3), Math.round(ey - 3 - k * 3), 1, 2); c.fillRect(Math.round(ex), Math.round(ey - 4 - k * 2), 2, 1);
     }
     if (front) {
       // central plume rising from the crystal tip and falling back as glittering spray
       for (let d = 0; d < 10; d++) {
         const u = (t * 0.9 + d / 10) % 1, side = d % 2 ? 1 : -1;
         const px = Math.round((f.cx0 + f.cx1) / 2 + side * u * 14), py = Math.round(f.top + 4 - 22 * u * (1 - u) * 4 + u * 16);
-        c.fillStyle = u < 0.5 ? "#ffffff" : "#a8f4ff"; c.fillRect(px, py, 2, 2);
+        c.fillStyle = "#3aa6d6"; c.fillRect(px - 1, py, 4, 3); c.fillStyle = u < 0.5 ? "#ffffff" : "#d4fcff"; c.fillRect(px, py, 2, 2);
       }
     }
     if (!front) return;

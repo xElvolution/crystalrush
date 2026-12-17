@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CityEngine, type Actor, type Dir, type HudState, type Interact } from "./engine";
-import { FOLK, STARTERS, portrait, type Look } from "./charsheet";
+import { FOLK, STARTERS, portrait, type Look, type Outfit } from "./charsheet";
 import { ITEMS, LINES, MAX_DUR, PREMIUM_CURRENCY, PREMIUM_PACKS, PREMIUM_PAYMENTS_LIVE, PREMIUM_USES, SOFT_CURRENCY, SPEAKERS, TASKS, TOOL_ICON, TOOL_NAMES, UPGRADE, repairCost, type ItemId, type ToolId, type ToolState } from "./content";
 import LoadingScreen from "./LoadingScreen";
 import Onboarding, { type Profile } from "./Onboarding";
@@ -10,8 +10,12 @@ import Dialogue, { type Choice, type DialogueData } from "./Dialogue";
 import Fishing from "./Fishing";
 import { sfx } from "./sfx";
 import "./city.css";
+import { COMMUNITIES, HOUSE_DEEDS, DEED_NFT_STATUS } from "./community";
+import { startMusic } from "./sfx";
 
-const SCENES = ["city", "townhall", "market", "toolshop", "home", "arena", "dock", "mine", "farm"];
+const SCENES = ["city", "townhall", "market", "toolshop", "home", "arena", "dock", "mine", "farm", "cottage", "villa", "manor"];
+const HOUSE_INTERIORS = ["home", "cottage", "villa", "manor"];
+type HouseInteract = Interact & { house?: string; back?: boolean };
 const PLAZA: [number, number] = [1536, 1010];
 const PROFILE_KEY = "crystalrush.profile.v1", SAVE_KEY = "crystalrush.save.v1";
 
@@ -28,7 +32,7 @@ const freshSave = (starter: number): Save => ({
   active: starter === 1 ? "pickaxe" : starter === 2 ? "rod" : "hoe", tasks: {}, plots: Array.from({ length: 18 }, () => ({ state: "grass" as const })),
   flags: { mayor: false, board: false, travelled: false, sold: false }, earned: 0, restAt: 0,
 });
-const TITLES: Record<string, string> = { dock: "Fishing Dock", mine: "Crystal Mine", farm: "Sunfield Farm", city: "Crystal Hollow" };
+const TITLES: Record<string, string> = { home: "Your Cottage", cottage: "Cottage", villa: "Villa", manor: "Manor", dock: "Fishing Dock", mine: "Crystal Mine", farm: "Sunfield Farm", city: "Crystal Hollow" };
 const ORE_HP: Record<string, number> = { copper: 3, iron: 5, quartz: 4, crystal: 6, violet: 6 };
 const GROW = { wheat: 40, carrot: 70 };
 const bagCount = (b: Bag) => Object.values(b).reduce((n, v) => n + (v ?? 0), 0);
@@ -61,6 +65,14 @@ export default function CityGame() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [objOpen, setObjOpen] = useState(true);
   const [muted, setMuted] = useState(false);
+  const houseReturn = useRef<{ scene: string; x: number; y: number } | null>(null);
+  const [board, setBoard] = useState<1 | 2 | 3 | null>(null);
+  const [welcome, setWelcome] = useState(false);
+  const [outfit, setOutfit] = useState<Outfit | undefined>(undefined);
+  const outfitRef = useRef<Outfit | undefined>(undefined);
+  const entryRef = useRef(false);
+  useEffect(() => { outfitRef.current = outfit; }, [outfit]);
+  useEffect(() => { setOutfit(profile?.look.outfit); }, [profile]);
   const [portraitTouch, setPortraitTouch] = useState(false);
   const [coarse, setCoarse] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -107,11 +119,11 @@ export default function CityGame() {
   const closeDlg = useCallback(() => { setDlg(null); engineRef.current?.unfocus(); }, []);
   const talkTo = useCallback((id: string, build: (s: Save) => Omit<DialogueData, "key" | "name" | "title" | "portrait">, focusNpc = true) => {
     const e = engineRef.current; if (!e) return;
-    const sp = SPEAKERS[id] ?? { name: "Gates", title: "Crystal Arena", sheet: "usher" };
+    const sp = SPEAKERS[id] ?? (id === "deed" ? { name: "House Deed", title: "Crystal Hollow Housing", sheet: "usher" } : { name: "Notice", title: "Crystal Hollow", sheet: "usher" });
     const npc = e.npcs.find((n) => n.id === id);
     if (npc && focusNpc) e.focusOn((npc.x + e.player.x) / 2, (npc.y + e.player.y) / 2 - 30);
     else e.focusOn(e.player.x, e.player.y - 40);
-    const por = id === "pitch" ? null : portraitOf(sp.sheet);
+    const por = id === "pitch" || id === "deed" ? null : portraitOf(sp.sheet);
     setDlg({ id, build: (s) => ({ key: id, name: sp.name, title: sp.title, portrait: por, ...build(s), pages: build(s).pages.map(fill) }) });
     sfx.tick();
   }, [portraitOf, fill]);
@@ -184,9 +196,37 @@ export default function CityGame() {
       });
       return;
     }
+    if (["brann", "rook", "dax", "juno"].includes(id)) {
+      const host: Record<string, 1 | 2 | 3> = { brann: 1, dax: 1, rook: 2, juno: 3 };
+      const cid = host[id], c = COMMUNITIES[cid], mine = (profileRef.current?.starter ?? 1) === cid;
+      talkTo(id, () => ({ pages: mine ? c.welcome.map(fill) : [...(LINES[id] ?? ["..."]), "You are welcome to visit the [[" + c.name + "]], though its jobs and perks belong to the " + c.trade.toLowerCase() + "."],
+        choices: [{ label: "Open the " + c.short + " Community Board", sub: "Members, jobs and perks", primary: true, onPick: () => openBoard(cid) }] }));
+      return;
+    }
     if (id === "tam") { talkTo(id, (s) => ({ pages: [...LINES.tam, "This week: [[" + s.earned + " Gems]] earned. Settlers above 500 make the champions wall."] })); return; }
     talkTo(id, () => ({ pages: LINES[id] ?? ["..."] }), id !== "pitch");
   }, [talkTo, upd, sellAll, buy, say]);
+
+
+  // ------------------------------------------------------------------ houses and communities
+  const myCommunity = () => COMMUNITIES[profileRef.current?.starter ?? 1];
+  const openBoard = useCallback((c?: 1 | 2 | 3) => { sfx.tick(); setBoard(c ?? profileRef.current?.starter ?? 1); }, []);
+  const openBoardRef = useRef(openBoard); openBoardRef.current = openBoard;
+
+  const openDeed = useCallback((id: string, p: HouseInteract) => {
+    const d = HOUSE_DEEDS[id] ?? { id, name: p.title ?? "Town House", district: "Crystal Hollow", kind: "House", rooms: "Furnished rooms", note: "" };
+    const to = (p.to && ["cottage", "villa", "manor"].includes(p.to) ? p.to : "cottage");
+    talkTo("deed", () => ({
+      pages: ["[[Deed: " + d.name + "]]", d.district + "  |  " + d.kind + "  |  For sale", d.note + " Rooms: " + d.rooms + ".", "[[Status:]] " + DEED_NFT_STATUS + ". No payment is taken in game yet. You can tour the rooms today."],
+      choices: [
+        { label: "Tour Interior", sub: "Walk through the furnished " + d.kind.toLowerCase(), primary: true, onPick: () => { window.setTimeout(() => onInteractRef.current({ ...p, kind: "door", to, at: undefined, face: "up" }), 50); } },
+        { label: "House Deed NFT", sub: DEED_NFT_STATUS, disabled: true, keep: true, onPick: () => undefined },
+        { label: "Close", onPick: () => undefined },
+      ],
+    }), false);
+    sfx.door();
+  }, [talkTo]);
+  const openDeedRef = useRef(openDeed); openDeedRef.current = openDeed;
 
   // ------------------------------------------------------------------ travel
   const travel = useCallback(async (to: string, at?: [number, number] | null, face?: Dir) => {
@@ -235,7 +275,23 @@ export default function CityGame() {
   const onInteract = useCallback((it: Interact) => {
     const e = engineRef.current; if (!e || busy) return;
     const s = saveRef.current; const st = STARTERS.find((q) => q.id === profileRef.current?.starter);
-    if (it.kind === "door" || it.kind === "travel") { void travel(it.to ?? "city", it.at ?? null, it.face); return; }
+    if (it.kind === "deed") {
+      const hp = it as HouseInteract;
+      const id = hp.house ?? String(it.id).replace("deed_", "");
+      if (id === "starter") { onInteractRef.current({ ...it, kind: "door", to: "home", at: [224, 300], face: "up" }); return; }
+      openDeedRef.current(id, hp);
+      return;
+    }
+    if (it.npc === "community") { openBoardRef.current(); return; }
+    if (it.kind === "door" && (it as HouseInteract).back && HOUSE_INTERIORS.includes(e.scene.id) && houseReturn.current) {
+      const r = houseReturn.current; houseReturn.current = null;
+      void travel(r.scene, [r.x, r.y], "down");
+      return;
+    }
+    if (it.kind === "door" || it.kind === "travel") {
+      if (it.to && HOUSE_INTERIORS.includes(it.to) && e.scene.id === "city") houseReturn.current = { scene: "city", x: e.player.x, y: e.player.y };
+      void travel(it.to ?? "city", it.at ?? null, it.face); return;
+    }
     if (it.kind === "talk") { openTalk(it.npc ?? "zara"); return; }
     if (it.kind === "bed") {
       const now = Date.now();
@@ -368,7 +424,7 @@ export default function CityGame() {
     return () => { alive = false; eng.stop(); window.removeEventListener("resize", fit); window.removeEventListener("orientationchange", fit); };
   }, []);
 
-  useEffect(() => { const e = engineRef.current; if (e) { e.paused = !!dlg || phase !== "playing" || bagOpen || storeOpen || menuOpen || portraitTouch || !!fishing || busy; if (e.paused) e.keys.clear(); } }, [dlg, phase, bagOpen, storeOpen, menuOpen, portraitTouch, fishing, busy]);
+  useEffect(() => { const e = engineRef.current; if (e) { e.paused = !!dlg || phase !== "playing" || bagOpen || board !== null || storeOpen || menuOpen || portraitTouch || !!fishing || busy; if (e.paused) e.keys.clear(); } }, [dlg, phase, bagOpen, storeOpen, menuOpen, portraitTouch, fishing, busy, board]);
   useEffect(() => { if (dlg && !engineRef.current?.focus) { /* focus set by talkTo */ } }, [dlg]);
 
   // prompt pill position (React draws it so it can be tapped on touch screens)
@@ -391,7 +447,7 @@ export default function CityGame() {
       if ((ev.target as HTMLElement)?.tagName === "INPUT") return;
       if (fishing?.stage === "bite" && (ev.code === "Space" || ev.code === "KeyE" || ev.code === "Enter")) { ev.preventDefault(); hook(); return; }
       if (dlg || fishing) return;
-      if (ev.code === "Escape") { setBagOpen(false); setStoreOpen(false); setMenuOpen(false); return; }
+      if (ev.code === "Escape") { setBoard(null); setBagOpen(false); setStoreOpen(false); setMenuOpen(false); return; }
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(ev.code)) ev.preventDefault();
       if (ev.code === "KeyI" || ev.code === "Tab") { ev.preventDefault(); setBagOpen((b) => !b); return; }
       if (bagOpen || menuOpen) return;
@@ -415,12 +471,22 @@ export default function CityGame() {
   }, []);
   const enterCity = useCallback(async (p: Profile, intro: boolean) => {
     const e = engineRef.current; if (!e) return;
-    await e.setPlayer(p.look, p.name);
+    await e.setPlayer({ ...p.look, outfit: outfitRef.current ?? p.look.outfit }, p.name);
     portraits.current = {};
-    await e.loadScene("city", PLAZA, "up");
+    const qs = new URLSearchParams(window.location.search);
+    const cine = intro || qs.get("entry") === "1" || (entryRef.current && qs.get("autostart") !== "1");
+    entryRef.current = false;
+    await e.loadScene("city", cine ? [PLAZA[0], PLAZA[1] + 230] : PLAZA, "up");
     setLeaving(true); setPhase("playing");
     window.setTimeout(() => setLeaving(false), 700);
+    startMusic("town");
+    if (cine) {
+      e.walkPath([[PLAZA[0], PLAZA[1] + 90], [PLAZA[0], PLAZA[1]]], 0.9);
+      setWelcome(true);
+      window.setTimeout(() => setWelcome(false), 3600);
+    }
     if (intro) {
+      const wait = cine ? 3400 : 900;
       const mayor: Actor = { name: "Mayor Hollis", sheet: e.folkSheets.mayor, x: PLAZA[0] + 36, y: PLAZA[1] - 56, dir: "down", moving: false, anim: 0, path: [], routeIdx: 0, idle: 99, idleFor: 99, id: "mayor_intro" };
       e.npcs.push(mayor); e.player.dir = "up";
       window.setTimeout(() => {
@@ -428,7 +494,7 @@ export default function CityGame() {
         const por = portraitOf("mayor");
         setDlg({ id: "intro", build: () => ({ key: "intro", name: "Mayor Hollis", title: "Mayor of Crystal Hollow", portrait: por, pages: LINES.intro.map(fill),
           onDone: () => { mayor.path = e.findPath(mayor.x, mayor.y, PLAZA[0], 920); window.setTimeout(() => { e.npcs = e.npcs.filter((n) => n !== mayor); }, 2600); } }) });
-      }, 900);
+      }, wait);
     } else say("Welcome back, " + p.name);
   }, [portraitOf, fill, say]);
 
@@ -446,6 +512,7 @@ export default function CityGame() {
     const q = new URLSearchParams(window.location.search);
     if (q.get("autostart") === "1") {
       const p: Profile = profile ?? { name: q.get("name") ?? "Ada", starter: (Number(q.get("starter")) || 1) as 1 | 2 | 3, look: STARTERS[(Number(q.get("starter")) || 1) - 1].look };
+      setProfile(p);
       void (async () => {
         await enterCity(p, false);
         const at = q.get("at")?.split(",").map(Number); const scene = q.get("scene");
@@ -483,6 +550,7 @@ export default function CityGame() {
                 <div className="cr-plate-sub">{hud.zone}<span className="ml-2 opacity-60">{hud.tileX},{hud.tileY}</span></div>
               </div>
             </div>
+            {profile && <button className="cr-comm-badge pointer-events-auto" style={{ ["--cc" as string]: COMMUNITIES[profile.starter].colour }} onClick={() => openBoard(profile.starter)}><Icon name={COMMUNITIES[profile.starter].icon} size={13} /><span>{COMMUNITIES[profile.starter].name}</span></button>}
             <div className={"cr-obj pointer-events-auto " + (objOpen ? "" : "closed")}>
               <button className="cr-obj-head" onClick={() => setObjOpen((o) => !o)}><Icon name="scroll" size={14} /> <span>{active.length ? "Tasks" : "Objectives"}</span><span className="ml-auto opacity-70">{objOpen ? "-" : "+"}</span></button>
               {objOpen && (
@@ -499,6 +567,7 @@ export default function CityGame() {
             <div className="cr-plate cr-gold"><Icon name="gem" size={20} /><div><div className="cr-plate-sub">{SOFT_CURRENCY}</div><div className="cr-gold-n">{save.gold}</div></div></div>
             <div className="cr-plate cr-rush"><Icon name="rushcoin" size={20} /><div><div className="cr-plate-sub">{PREMIUM_CURRENCY}</div><div className="cr-rush-n">{save.rush ?? 0}</div></div>
               <button className="cr-topup" aria-label={"Top up " + PREMIUM_CURRENCY} onClick={() => setStoreOpen(true)}>+</button></div>
+            <button className="cr-sq" aria-label={muted ? "Unmute sound" : "Mute sound"} onClick={() => setMuted((m) => !m)}><Icon name={muted ? "sound_off" : "sound_on"} size={20} /></button>
             <button className="cr-sq" aria-label="Bag" onClick={() => setBagOpen((b) => !b)}><Icon name="bag" size={20} />{bagCount(save.bag) > 0 && <span className="cr-badge">{bagCount(save.bag)}</span>}</button>
             <button className="cr-sq" aria-label="Menu" onClick={() => setMenuOpen((m) => !m)}><Icon name="menu" size={18} /></button>
           </div>
@@ -582,6 +651,24 @@ export default function CityGame() {
           </div>
         </div>
       )}
+
+
+      {board !== null && phase === "playing" && (() => { const c = COMMUNITIES[board]; const member = (profile?.starter ?? 1) === board; return (
+        <div className="absolute inset-0 z-30 grid place-items-center bg-[rgba(8,6,20,0.55)] p-2" onClick={() => setBoard(null)}>
+          <div className="cr-panel cr-board" style={{ ["--cc" as string]: c.colour }} onClick={(e) => e.stopPropagation()}>
+            <div className="cr-ob-head"><span className="cr-comm-ico"><Icon name={c.icon} size={20} /></span><div className="min-w-0 flex-1"><h2 className="cr-h2">{c.name}</h2><div className="cr-hint">{c.trade} community of Crystal Hollow</div></div><button className="cr-x static" aria-label="Close" onClick={() => setBoard(null)}>X</button></div>
+            <div className="cr-board-status">{member ? "You are a member. Welcome, " + (profile?.name ?? profileRef.current?.name ?? "settler") + "!" : "Visiting. This community belongs to the " + c.trade.toLowerCase() + "."} <span>Hub: {c.hub}</span></div>
+            <div className="cr-board-grid">
+              <div><div className="cr-kicker">Members</div><ul className="cr-board-list">{c.members.map((m) => <li key={m.name}><b>{m.name}</b><span>{m.rank}</span></li>)}{member && <li className="me"><b>{profile?.name}</b><span>New member</span></li>}</ul></div>
+              <div><div className="cr-kicker">Community tasks</div><ul className="cr-board-list tasks">{c.tasks.map((t) => <li key={t.title}><b>{t.title}</b><span>{t.detail}</span></li>)}</ul>
+                <div className="cr-kicker mt-2">Member perks</div><ul className="cr-board-list perks">{c.perks.map((t) => <li key={t}><i />{t}</li>)}</ul></div>
+            </div>
+            <div className="cr-board-tabs">{([1, 2, 3] as const).map((k) => <button key={k} className={"cr-cta " + (k === board ? "cr-cta-primary" : "")} onClick={() => setBoard(k)}>{COMMUNITIES[k].short}</button>)}</div>
+          </div>
+        </div>
+      ); })()}
+
+      {welcome && phase === "playing" && <div className="cr-welcome pointer-events-none absolute left-1/2 top-[18%] z-30 -translate-x-1/2"><span>Welcome to Crystal Hollow</span><em>{profile ? COMMUNITIES[profile.starter].name + " member" : ""}</em></div>}
 
       {toast && phase === "playing" && <div className="cr-toast pointer-events-none absolute left-1/2 top-[14%] z-30 -translate-x-1/2">{toast}</div>}
       {title && <div className="cr-title pointer-events-none absolute left-1/2 top-[26%] z-30 -translate-x-1/2"><span>{title}</span></div>}

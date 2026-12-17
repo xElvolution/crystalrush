@@ -1,20 +1,79 @@
 """Outskirts reached by travelling: the Fishing Dock (W), the Crystal Mine (N) and Sunfield Farm (E)."""
 from scene import Scene, h
 from kit import *
-from props import S, fin
+from props import S, fin, community_board
 import props as P, landmarks as L
 from buildings import window, door, shingles, bricks, plaque, bldg, siding
 
 def X(t): return t * T
 
 # ------------------------------------------------------------------ sprites
-def boat():
-    sp = Spr(96, 40)
-    sp.poly([(0, 10), (96, 10), (84, 36), (12, 36)], C("wood", 1)); sp.poly([(0, 10), (96, 10), (92, 18), (4, 18)], C("wood", 0))
-    sp.hl(4, 92, 24, C("wood", 2)); sp.r(10, 12, 86, 22, C("darkwood", 2))
-    for x in (30, 60): sp.r(x, 12, x + 6, 22, C("wood", 1))
-    sp.r(70, 0, 73, 12, C("darkwood", 1)); sp.poly([(73, 0), (88, 6), (73, 10)], C("red", 1))
-    return fin(sp, 48, 36, None, (-44, -18, 88, 14))
+def boat(variant=0):
+    """Wooden rowing boat seen from above at a slight angle: planked hull with a curved bow, painted trim,
+    ribs and benches inside, oars resting across, rope coil, and a lantern or pennant at the stern."""
+    sp = Spr(104, 52)
+    hull = "wood"
+    trim = ["teal", "red"][variant % 2]
+    cx = 52
+    # hull outline: pointed bow on the right, rounded stern on the left
+    top, bot = 12, 44
+    def half_w(y):
+        t = (y - top) / (bot - top)
+        return 1 - (2 * t - 1) ** 2 * 0.55
+    rows = []
+    for y in range(top, bot + 1):
+        hw = half_w(y)
+        xl = int(round(cx - 48 * hw)); xr = int(round(cx + 48 * hw))
+        # bow taper on right side
+        if y < top + 6: xr -= (top + 6 - y) * 2
+        if y > bot - 5: xr -= (y - (bot - 5)) * 2
+        rows.append((y, xl, xr))
+    for y, xl, xr in rows:
+        sp.hl(xl, xr + 1, y, C(hull, 1))
+    # inside of the boat
+    for y, xl, xr in rows:
+        if top + 4 <= y <= bot - 4:
+            sp.hl(xl + 6, xr - 5, y, C("darkwood", 2))
+    # plank lines along the hull sides
+    for y, xl, xr in rows:
+        if (y - top) % 5 == 0 and y > top:
+            sp.hl(xl + 1, xl + 6, y, C(hull, 2)); sp.hl(xr - 4, xr, y, C(hull, 2))
+    # gunwale highlight on the upper rim (light from upper left) and painted trim stripe
+    for i, (y, xl, xr) in enumerate(rows):
+        if i < 4:
+            sp.hl(xl, xr + 1, y, C(hull, 0 if i < 2 else 1))
+    for y, xl, xr in rows:
+        if y == top + 4 or y == bot - 3:
+            sp.hl(xl + 2, xr - 1, y, C(trim, 1))
+    # ribs
+    for x in (30, 52, 74):
+        sp.vl(x, top + 6, bot - 5, C("darkwood", 3))
+    # benches (thwarts)
+    for x in (36, 66):
+        sp.r(x, top + 5, x + 7, bot - 4, C(hull, 1)); sp.vl(x, top + 5, bot - 4, C(hull, 0)); sp.vl(x + 6, top + 5, bot - 4, C(hull, 2))
+        sp.hl(x, x + 7, top + 5, C(hull, 0))
+    # hull shading on the lower side
+    for y, xl, xr in rows:
+        if y >= bot - 2: sp.hl(xl, xr + 1, y, C(hull, 3))
+    # oars laid across, blades out over the water
+    for k, x in enumerate((44, 58)):
+        sp.line((x - 6, bot - 2), (x + 8, top - 6), C("sand", 2), 2)
+        sp.poly([(x + 5, top - 4), (x + 12, top - 10), (x + 15, top - 6), (x + 8, top - 1)], C("sand", 1))
+        sp.line((x + 8, top - 8), (x + 12, top - 4), C("sand", 0))
+    # rope coil at the stern
+    sp.el(12, 24, 24, 34, C("sand", 2)); sp.el(14, 26, 22, 32, C("sand", 1)); sp.el(16, 27, 20, 31, C("darkwood", 2))
+    if variant % 2 == 0:
+        # pennant on a small mast at the bow
+        sp.r(88, 2, 90, top + 8, C("darkwood", 1)); sp.poly([(90, 2), (101, 6), (90, 10)], C("red", 1)); sp.hl(90, 96, 3, C("red", 0))
+    else:
+        # lantern hanging at the stern post
+        sp.r(8, 4, 10, top + 6, C("darkwood", 1)); sp.r(5, 8, 13, 18, C("iron", 3)); sp.r(6, 10, 12, 17, C("gold", 1)); sp.p(8, 12, C("gold", 0))
+    # water line shadow under the hull
+    return fin(sp, 52, 46, None, (-46, -20, 92, 16))
+
+def boat2():
+    return boat(1)
+
 
 def bait_shack():
     W = 160
@@ -90,9 +149,16 @@ def plot(state):
     sp = Spr(30, 30)
     if state == "grass":
         # untilled plot: a pegged bed of wild grass and clover waiting for the hoe
-        sp.r(0, 0, 30, 30, C("soil", 2)); sp.r(1, 1, 29, 29, C("grass", 1))
-        for x, y in [(4, 6), (11, 4), (19, 7), (25, 4), (7, 13), (15, 12), (23, 14), (4, 21), (12, 20), (20, 22), (26, 25), (9, 26)]:
-            sp.vl(x, y, y + 3, C("leaf", 2)); sp.p(x - 1, y + 1, C("leaf", 1)); sp.p(x + 1, y, C("leaf", 0))
+        # untilled bed: turned earth with a rounded grassy rim, so it reads as a farm plot
+        sp.r(0, 0, 30, 30, C("soil", 2)); sp.r(2, 2, 28, 28, C("soil", 1))
+        sp.hl(3, 27, 2, C("soil", 0)); sp.vl(2, 3, 27, C("soil", 0))
+        for x, y in [(0, 0), (29, 0), (0, 29), (29, 29)]:
+            sp.r(x - (1 if x else 0), y - (1 if y else 0), x + (2 if not x else 1), y + (2 if not y else 1), (0, 0, 0, 0))
+        for x in range(2, 28, 5):
+            sp.p(x, 0, C("grass", 1)); sp.p(x + 1, 29, C("grass", 2)); sp.p(0, x + 2, C("grass", 2)); sp.p(29, x, C("grass", 1))
+        for x, y in [(5, 7), (19, 6), (12, 14), (24, 15), (6, 22), (18, 23)]:
+            sp.vl(x, y, y + 2, C("leaf", 2)); sp.p(x - 1, y + 1, C("leaf", 1)); sp.p(x + 1, y, C("leaf", 1))
+        for y in (10, 18, 26): sp.hl(4, 26, y, C("soil", 2))
         for x, y in [(16, 18), (6, 9), (24, 19)]:
             sp.p(x, y, C("white", 0)); sp.p(x + 1, y + 1, C("gold", 0))
         for cx, cy in [(0, 0), (29, 0), (0, 29), (29, 29)]:
@@ -188,7 +254,7 @@ def dock():
     s.fill(0, 10, 12, 11, "s"); s.fill(26, 10, 40, 11, "s")
     s.put("bait_shack", bait_shack(), X(8), X(9) - 2)
     s.put("boat", boat(), X(21), X(17) + 8, shadow=False)
-    s.put("boat2", boat(), X(10) + 8, X(15) + 20, shadow=False)
+    s.put("boat2", boat2(), X(10) + 8, X(15) + 20, shadow=False)
     for x, y in [(X(16), X(12)), (X(19), X(12)), (X(16), X(16)), (X(19), X(16)), (X(13), X(20) + 20), (X(23) - 4, X(20) + 20)]:
         s.put("post_pier", post_pier(), x, y + 2, collide=False, shadow=False)
     for x, y in [(X(15) + 8, X(19) + 4), (X(19) + 24, X(19) + 4), (X(13) + 4, X(9) + 2), (X(25), X(9) + 2)]:
@@ -214,6 +280,8 @@ def dock():
     s.water += [[0, X(12), X(15), X(12)], [X(20), X(12), X(20), X(7)], [X(24), X(19), X(16), X(5)]]
     s.door("fish_end", "Cast your line", X(18), X(20) + 2, X(10), 26, kind="fish", title="Pier end", spot=[X(18), X(22) + 10])
     s.door("fish_side", "Cast your line", X(17) + 16, X(16), 40, X(2), kind="fish", title="Pier side", spot=[X(21), X(15)])
+    s.put("community_board_fisher", community_board("TIDECAST", "navy"), X(31), X(9) + 2)
+    s.door("board_community_dock", "Read the Tidecasters Guild board", X(31), X(9) - 16, 62, 26, kind="talk", npc="community", title="Tidecasters Guild")
     s.door("talk_angler", "Talk to Captain Rook", X(27), X(9) + 6, 48, 28, kind="talk", npc="rook", title="Dock")
     s.door("exit_dock_town", "Walk back to Crystal Hollow", X(39), X(5), 64, X(3), kind="travel", to="city", at=[X(5), X(42)], face="right", title="Crystal Hollow")
     s.npcs.append(dict(name="Captain Rook", sheet="angler", route=[[X(27) + 6, X(9) + 8]], idle=4, face="left", id="rook"))
@@ -324,6 +392,8 @@ def mine():
     for x, y in [(X(9), X(4) + 30), (X(25), X(4) + 30)]:
         s.put("lantern_cave", lantern_cave(), x, y); s.lights.append([x, y - 30, 60, "lamp"])
     s.put("exit_arrow", exit_arrow("down"), X(19) + 24, X(21) + 30)
+    s.put("community_board_miner", community_board("DEEPVEIN", "orange"), X(10) + 16, X(19) + 12)
+    s.door("board_community_mine", "Read the Deepvein Union board", X(10) + 16, X(19) - 8, 62, 26, kind="talk", npc="community", title="Deepvein Union")
     s.door("talk_foreman", "Talk to Foreman Dax", X(14) - 4, X(19) + 10, 44, 26, kind="talk", npc="dax", title="Mine")
     s.npcs.append(dict(name="Foreman Dax", sheet="foreman", route=[[X(14) - 4, X(19) + 6]], idle=4, face="right", id="dax"))
     s.door("exit_mine_town", "Walk back to Crystal Hollow", X(17), X(23) - 4, X(4), 30, kind="travel", to="city", at=[X(48), X(5) + 16], face="down", title="Crystal Hollow")
@@ -446,6 +516,8 @@ def farm():
     for x, y in [(X(1) + 8, X(18)), (X(9) + 8, X(20) + 20), (X(5), X(15) + 4)]:
         s.put("bush", P.bush("leaf", 26), x, y)
     s.put("exit_arrow", exit_arrow("left"), X(1) + 8, X(11) - 4)
+    s.put("community_board_farmer", community_board("CO-OP", "leaf"), X(13) + 8, X(10) + 4)
+    s.door("board_community_farm", "Read the Greenfield Co-op board", X(13) + 8, X(10) - 16, 62, 26, kind="talk", npc="community", title="Greenfield Co-op")
     s.door("talk_grower", "Talk to Grower Juno", X(11) - 8, X(15) + 6, 44, 28, kind="talk", npc="juno", title="Farm")
     s.npcs.append(dict(name="Grower Juno", sheet="grower", route=[[X(11) - 8, X(15) + 2]], idle=4, face="right", id="juno"))
     s.door("exit_farm_town", "Walk back to Crystal Hollow", X(0) + 16, X(11), 48, X(3), kind="travel", to="city", at=[X(90), X(42)], face="left", title="Crystal Hollow")
