@@ -759,3 +759,18 @@ def cottage(): return house_interior("cottage", "Cottage Interior", "cottage")
 def villa(): return house_interior("villa", "Villa Interior", "villa")
 def manor(): return house_interior("manor", "Manor Interior", "manor")
 SCENES = SCENES + [cottage, villa, manor]
+
+# v5: the approved cozy wooden interior image becomes the background of every enterable home
+import sys as _s5, os as _o5
+_s5.path.insert(0, _o5.path.join(_o5.path.dirname(_o5.path.abspath(__file__)), "..", "v5"))
+import interior as _V5I
+def _wrap_home(fn, sid):
+    def wrapped():
+        s = fn(); _V5I.build(s, sid, sid == "home"); return s
+    wrapped.__name__ = fn.__name__
+    return wrapped
+home = _wrap_home(home, "home")
+cottage = _wrap_home(cottage, "cottage")
+villa = _wrap_home(villa, "villa")
+manor = _wrap_home(manor, "manor")
+SCENES = [townhall, market, toolshop, home, arena_hall, cottage, villa, manor]

@@ -108,7 +108,7 @@ class Scene:
             if col and s.col:
                 cx, cy, cw, ch = s.col
                 cols.append([x + cx, y + cy, cw, ch])
-        g = self.render_ground(tiles)
+        g = self.ground_img if getattr(self, "ground_img", None) is not None else self.render_ground(tiles)
         g.convert("RGB").save(os.path.join(root, "scenes", self.id + ".png"), optimize=True)
         data = dict(id=self.id, width=self.W, height=self.H, city=self.name, spawn=list(self.spawn), ground="scenes/" + self.id + ".png",
                     sprites=info, objects=sorted(objects, key=lambda o: o["sort"]), colliders=cols, interact=self.interact,

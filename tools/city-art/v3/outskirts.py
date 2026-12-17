@@ -527,3 +527,16 @@ def farm():
     return s
 
 SCENES = [dock, mine, farm]
+
+# v5: approved Sunfield Farm illustration and bobbing v5 boats on the Fishing Dock
+import sys as _s5, os as _o5
+_s5.path.insert(0, _o5.path.join(_o5.path.dirname(_o5.path.abspath(__file__)), "..", "v5"))
+import wire as _V5W
+def _wrap5(fn, build):
+    def wrapped():
+        return build(fn())
+    wrapped.__name__ = fn.__name__
+    return wrapped
+farm = _wrap5(farm, _V5W.build_farm)
+dock = _wrap5(dock, _V5W.build_dock)
+SCENES = [dock, mine, farm]

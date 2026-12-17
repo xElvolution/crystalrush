@@ -91,7 +91,10 @@ def build_city():
     s.put("mine_cart", L.mine_cart(), X(44), X(6))
     s.put("buffer_stop", P.buffer_stop(), X(44), X(9) - 4)
     s.put("mine_arch", L.mine_arch(), X(48), X(4) + 6)
-    s.put("supermarket", B.supermarket(), X(9) + 16, X(53) - 2)
+    import sys as _s5, os as _o5
+    _s5.path.insert(0, _o5.path.join(_o5.path.dirname(_o5.path.abspath(__file__)), "..", "v5"))
+    import assets as V5
+    s.put("supermarket", V5.supermarket(), X(9) + 16, X(53) - 2)
     s.put("tool_shop", B.tool_shop(), X(19) + 16, X(53) - 2)
     for i, k in enumerate(["fruit", "fish", "gems"]):
         s.put("stall_" + k, L.stall(k), X(27) + 16 + i * 112, X(53) - 4)
@@ -103,8 +106,14 @@ def build_city():
               (X(55), X(9) - 2, 3), (X(61), X(9) - 2, 1),
               (X(21) + 8, X(18) - 2, 4), (X(87), X(18) - 2, 3),
               (X(73) + 16, X(39) - 2, 0), (X(79) + 16, X(39) - 2, 2), (X(85) + 16, X(39) - 2, 4)]
+    # v5: approved illustrated house art, matched to each home's interior type so Cottage / Manor / Villa lots look distinct
+    import sys as _s5, os as _o5
+    _s5.path.insert(0, _o5.path.join(_o5.path.dirname(_o5.path.abspath(__file__)), "..", "v5"))
+    import assets as V5
+    HOUSE_KIND = ["cottage", "cottage", "manor", "cottage", "villa", "cottage", "villa", "cottage", "manor", "cottage", "villa", "manor", "cottage", "villa", "manor"]
     for i, (x, y, v) in enumerate(houses):
-        s.put("house_%d" % v, B.house(v), x, y)
+        k = HOUSE_KIND[i]
+        s.put("house_v5_" + k, V5.house(k), x, y)
     # ---------------------------------------------------------------- plaza dressing: flower beds around the Town Hall
     pl = P.planter(64); pl2 = P.planter(64, ("gold", "rose", "cyan"))
     for x in (1236, 1308, 1764, 1836):
