@@ -15,6 +15,7 @@ export interface SceneData {
   lights: [number, number, number, string][]; smoke: [number, number][]; water: Rect[]; zones: Zone[]; npcs: NpcDef[];
   view?: number; charScale?: number; indoor?: boolean; extraSprites?: string[]; music?: string; bg?: string;
   fx?: FountainFx[]; ambient?: { butterflies?: [number, number][]; birds?: boolean };
+  farmGrid?: { x: number; y: number; w: number; h: number; cols: number; rows: number };
 }
 export interface HudState { scene: string; zone: string; tileX: number; tileY: number; prompt: Interact | null }
 export type Dir = "down" | "left" | "up" | "right";
@@ -23,6 +24,7 @@ const BASE = "/city/v3/";
 const DIRS: Record<Dir, number> = { down: 0, left: 1, up: 2, right: 3 };
 const FEET_W = 14, FEET_H = 6, CELL = 16, SPEED = 104;
 
+const assetUrl = (g: string) => (g.startsWith("/") ? g : BASE + g);
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error(src)); im.src = src; });
 }
@@ -57,6 +59,10 @@ export class CityEngine {
   prompt: Interact | null = null; pendingInteract: Interact | null = null;
   marker: { x: number; y: number; t: number } | null = null;
   opts: EngineOptions; paused = false; lastHud = "";
+  /** player speed multiplier (roller skates = 2) and skate trail flag */
+  speedMul = 1; skating = false; trailT = 0;
+  /** extra world-space drawing under actors (farm crops), called every frame */
+  worldHook: ((c: CanvasRenderingContext2D, e: CityEngine) => void) | null = null;
   particles: Particle[] = []; floaters: Floater[] = []; shakeT = 0; shakeMag = 0;
   action: { kind: Action; t: number; hit: boolean; onHit?: () => void; onDone?: () => void } | null = null;
   bobber: { x: number; y: number; t: number; bite: boolean } | null = null;
@@ -85,7 +91,7 @@ export class CityEngine {
   async preload(ids: string[]) {
     const scenes = await Promise.all(ids.map((i) => this.fetchScene(i)));
     const names = new Set<string>(); scenes.forEach((s) => { Object.keys(s.sprites).forEach((n) => names.add(n)); (s.extraSprites ?? []).forEach((n) => names.add(n)); });
-    const urls: [string, string][] = [...scenes.map((s) => ["g:" + s.id, BASE + s.ground] as [string, string]), ...[...names].map((n) => [n, BASE + "sprites/" + n + ".png"] as [string, string])];
+    const urls: [string, string][] = [...scenes.map((s) => ["g:" + s.id, assetUrl(s.ground)] as [string, string]), ...[...names].map((n) => [n, BASE + "sprites/" + n + ".png"] as [string, string])];
     const folk = Object.keys(FOLK);
     const total = urls.length + folk.length; let done = 0;
     this.opts.onProgress?.(0, total);
@@ -96,6 +102,15 @@ export class CityEngine {
     ]);
     scenes.forEach((s) => (this.sceneCache[s.id] = s));
   }
+  /** Background fetch of scene data and art so travel is instant later, one scene at a time. */
+  async prefetch(ids: string[]) {
+    for (const id of ids) {
+      try {
+        const sc = this.sceneCache[id] ?? (this.sceneCache[id] = await this.fetchScene(id));
+        if (!this.grounds[id]) this.grounds[id] = await loadImage(assetUrl(sc.ground));
+      } catch { /* fetched again on travel */ }
+    }
+  }
   grounds: Record<string, HTMLImageElement> = {};
   sceneCache: Record<string, SceneData> = {};
 
@@ -103,7 +118,7 @@ export class CityEngine {
     const sc = this.sceneCache[id] ?? (this.sceneCache[id] = await this.fetchScene(id));
     const need = [...Object.keys(sc.sprites), ...(sc.extraSprites ?? [])].filter((n) => !this.sprites[n]);
     await Promise.all(need.map((n) => loadImage(BASE + "sprites/" + n + ".png").then((im) => (this.sprites[n] = im))));
-    if (!this.grounds[id]) this.grounds[id] = await loadImage(BASE + sc.ground);
+    if (!this.grounds[id]) this.grounds[id] = await loadImage(assetUrl(sc.ground));
     const folkNeed = sc.npcs.map((n) => n.sheet).filter((k) => !this.folkSheets[k] && FOLK[k]);
     await Promise.all(folkNeed.map((k) => composeSheet(FOLK[k], "walk").then((c) => (this.folkSheets[k] = c))));
     this.scene = sc; this.ground = this.grounds[id];
@@ -260,6 +275,7 @@ export class CityEngine {
   resize(w: number, h: number, dpr = 1) { this.dpr = dpr; this.vw = w; this.vh = h; this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr); if (this.scene) this.computeZoom(); }
   baseZoom() {
     const target = this.scene?.view ?? 560;
+    if (this.scene?.ground?.startsWith("/city/v7/")) return Math.max(0.3, this.vh / target, this.vw / this.scene.width);
     const dev = Math.max(1, Math.floor((this.dpr * this.vh) / target));
     return dev / this.dpr;
   }
@@ -273,7 +289,7 @@ export class CityEngine {
   moveActor(a: Actor, dx: number, dy: number, dt: number, collide: boolean) {
     const len = Math.hypot(dx, dy);
     if (len < 1e-4) { a.moving = false; return; }
-    const sp = (a.isPlayer ? SPEED : SPEED * 0.5) * this.charK() * dt;
+    const sp = (a.isPlayer ? SPEED * this.speedMul : SPEED * 0.5) * this.charK() * dt;
     const vx = (dx / len) * sp, vy = (dy / len) * sp;
     if (Math.abs(dx) > Math.abs(dy) * 1.05) a.dir = dx < 0 ? "left" : "right"; else a.dir = dy < 0 ? "up" : "down";
     if (!collide) { a.x += vx; a.y += vy; }
@@ -283,7 +299,7 @@ export class CityEngine {
   followPath(a: Actor, dt: number) {
     const p = a.path[0]; if (!p) { a.moving = false; return true; }
     const dx = p[0] - a.x, dy = p[1] - a.y, d = Math.hypot(dx, dy);
-    const step = (a.isPlayer ? SPEED : SPEED * 0.5) * this.charK() * dt;
+    const step = (a.isPlayer ? SPEED * this.speedMul : SPEED * 0.5) * this.charK() * dt;
     if (d <= step) { a.x = p[0]; a.y = p[1]; a.path.shift(); a.moving = true; a.anim += dt * 8; return !a.path.length; }
     this.moveActor(a, dx, dy, dt, false);
     return false;
@@ -318,6 +334,16 @@ export class CityEngine {
       } else p.moving = false;
     } else p.moving = false;
     p.x = Math.max(8, Math.min(sc.width - 8, p.x)); p.y = Math.max(12, Math.min(sc.height - 4, p.y));
+    if (this.skating && p.moving) {
+      this.trailT += dt;
+      while (this.trailT > 0.022) {
+        this.trailT -= 0.022; const k = this.charK();
+        const back = p.dir === "left" ? 1 : p.dir === "right" ? -1 : 0, up = p.dir === "up" ? 1 : p.dir === "down" ? -1 : 0;
+        const gold = Math.random() < 0.55;
+        this.particles.push({ x: p.x + back * 8 * k + (Math.random() - 0.5) * 10 * k, y: p.y - 2 + up * 4 * k, vx: back * (20 + Math.random() * 30) + (Math.random() - 0.5) * 20, vy: -10 - Math.random() * 25, g: 60, life: 0, max: 0.5 + Math.random() * 0.35,
+          c: gold ? (Math.random() < 0.5 ? "#ffe58a" : "#f4c84b") : "rgba(230,214,176,0.9)", s: gold ? Math.max(3, Math.round(1.6 * k)) : Math.max(4, Math.round(2 * k)), kind: gold ? "spark" : "px" });
+      }
+    }
 
     for (const n of this.npcs) {
       if (n.path.length) { this.followPath(n, dt); continue; }
@@ -371,6 +397,13 @@ export class CityEngine {
     const S = Math.round(64 * k), ox = Math.round(32 * k), oy = Math.round(61 * k);
     c.fillStyle = "rgba(24,22,48,0.32)";
     c.beginPath(); c.ellipse(x + 1, y - 1, 10 * k, 4 * k, 0, 0, Math.PI * 2); c.fill();
+    if (a.isPlayer && this.skating) {
+      const pulse = 0.55 + Math.sin(this.t * 10) * 0.25;
+      c.fillStyle = "rgba(255,214,90," + (pulse * 0.35).toFixed(2) + ")";
+      c.beginPath(); c.ellipse(x + 1, y - 1, 15 * k, 6 * k, 0, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = "rgba(255,206,80," + Math.min(1, pulse + 0.2).toFixed(2) + ")"; c.lineWidth = Math.max(2, 1.5 * k);
+      c.beginPath(); c.ellipse(x + 1, y - 1, 15 * k, 6 * k, 0, 0, Math.PI * 2); c.stroke();
+    }
     if (a.isPlayer && this.action) {
       const sh = this.actionSheets[this.action.kind];
       const fr = Math.min(3, Math.floor(this.action.t / 0.11));
@@ -424,6 +457,7 @@ export class CityEngine {
       c.fillStyle = "#ffffff"; c.fillRect(b.x - 2, b.y - 2 + dip, 4, 2);
     }
 
+    if (this.worldHook) { c.save(); this.worldHook(c, this); c.restore(); }
     // y-sorted world
     const L = this.camX - 620, R = this.camX + vw + 620, T = this.camY - 60, B = this.camY + vh + 520;
     type D = { y: number; o?: MapObject; a?: Actor; f?: FountainFx; front?: boolean };
@@ -493,7 +527,7 @@ export class CityEngine {
     c.globalCompositeOperation = "source-over";
     if (sc.indoor || sc.id === "mine") {
       const vg = c.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.4, cw / 2, ch / 2, Math.max(cw, ch) * 0.75);
-      vg.addColorStop(0, "rgba(16,12,30,0)"); vg.addColorStop(1, sc.id === "mine" ? "rgba(16,12,30,0.55)" : "rgba(16,12,30,0.22)");
+      vg.addColorStop(0, "rgba(16,12,30,0)"); vg.addColorStop(1, sc.id === "mine" ? "rgba(16,12,30,0.3)" : "rgba(16,12,30,0.22)");
       c.fillStyle = vg; c.fillRect(0, 0, cw, ch);
     }
 

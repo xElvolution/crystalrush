@@ -1,8 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { Pixelify_Sans } from "next/font/google";
+import { Pixelify_Sans, Press_Start_2P } from "next/font/google";
 import CityGame from "@/components/city/CityGame";
 
 const pixel = Pixelify_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--cr-font", display: "swap" });
+const press = Press_Start_2P({ subsets: ["latin"], weight: "400", variable: "--v7-font", display: "swap" });
 
 export const metadata: Metadata = {
   title: "Crystal Hollow | CrystalRush",
@@ -12,7 +13,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, maxi
 
 export default function CityPage() {
   return (
-    <div className={pixel.variable}>
+    <div className={pixel.variable + " " + press.variable}>
       <CityGame />
       {/* Portrait phones see only this screen: pure CSS, so it covers the game before any script runs. */}
       <div className="cr-rotate-gate" role="alert" aria-live="polite">

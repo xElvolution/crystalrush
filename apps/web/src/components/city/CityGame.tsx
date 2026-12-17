@@ -1,20 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CityEngine, type Actor, type Dir, type HudState, type Interact } from "./engine";
 import { FOLK, STARTERS, portrait, type Look, type Outfit } from "./charsheet";
 import { ITEMS, LINES, MAX_DUR, PREMIUM_CURRENCY, PREMIUM_PACKS, PREMIUM_PAYMENTS_LIVE, PREMIUM_USES, SOFT_CURRENCY, SPEAKERS, TASKS, TOOL_ICON, TOOL_NAMES, UPGRADE, repairCost, type ItemId, type ToolId, type ToolState } from "./content";
 import LoadingScreen from "./LoadingScreen";
 import Onboarding, { type Profile } from "./Onboarding";
 import Dialogue, { type Choice, type DialogueData } from "./Dialogue";
-import Fishing from "./Fishing";
 import { sfx } from "./sfx";
 import "./city.css";
 import { COMMUNITIES, HOUSE_DEEDS, DEED_NFT_STATUS } from "./community";
-import { startMusic } from "./sfx";
+import { setZoneMusic, musicZoneFor } from "./music";
+import "./v7/v7.css";
+import { V7Icon, Banners, TopLeft, TopRight, IconStack, ChatBar, BagModal, MapModal, Panel, DESTS, type Banner, type ChatMsg, type BagEntry, type StackId, type Dest } from "./v7/ui";
+import MiningGame, { type Gem } from "./v7/MiningGame";
+import FishingGame from "./v7/FishingGame";
+import { FarmLayer, FarmHotbar, SEED_INFO, CROP_ICON, tileProgress, type FarmTool, type Tile } from "./v7/FarmLayer";
+import { CharPreview } from "./Onboarding";
 import { Joystick, ActionButton, MoveToggle, MOVE_MODE_KEY, type MoveMode } from "./TouchControls";
 
-const SCENES = ["city", "townhall", "market", "toolshop", "home", "arena", "dock", "mine", "farm", "cottage", "villa", "manor"];
+const SCENES = ["city", "home"];
+const LAZY_SCENES = ["townhall", "market", "toolshop", "park", "farm", "dock", "minegate", "mine", "arena_ext", "exchange_ext", "arena", "exchange", "guild", "barn", "farmhouse", "th_mayor", "th_council", "th_records", "cottage", "villa", "manor"];
 const HOUSE_INTERIORS = ["home", "cottage", "villa", "manor"];
 type HouseInteract = Interact & { house?: string; back?: boolean };
 const PLAZA: [number, number] = [1536, 1010];
@@ -26,21 +32,32 @@ interface TaskState { accepted: boolean; progress: number; done: boolean }
 interface Save {
   gold: number; rush: number; bag: Bag; storage: Bag; tools: Record<ToolId, ToolState>; active: ToolId; tasks: Record<string, TaskState>;
   plots: Plot[]; flags: { mayor: boolean; board: boolean; travelled: boolean; sold: boolean }; earned: number; restAt: number;
+  xp: { mining: number; fishing: number; farming: number }; tiles: Tile[]; skates: boolean; v7?: boolean; day0: number;
 }
 const freshSave = (starter: number): Save => ({
-  gold: 40, rush: 0, bag: { seed_wheat: 5, bait: 2 }, storage: {},
+  gold: 40, rush: 0, bag: { seed_sunberry: 4, seed_wheat: 4, seed_moonroot: 2, bait: 5 }, storage: {},
   tools: { pickaxe: { id: "pickaxe", tier: 0, dur: MAX_DUR[0] }, rod: { id: "rod", tier: 0, dur: MAX_DUR[0] }, hoe: { id: "hoe", tier: 0, dur: MAX_DUR[0] } },
   active: starter === 1 ? "pickaxe" : starter === 2 ? "rod" : "hoe", tasks: {}, plots: Array.from({ length: 18 }, () => ({ state: "grass" as const })),
   flags: { mayor: false, board: false, travelled: false, sold: false }, earned: 0, restAt: 0,
+  xp: { mining: 0, fishing: 0, farming: 0 }, tiles: Array.from({ length: 24 }, () => ({})), skates: false, v7: true, day0: Date.now(),
 });
-const TITLES: Record<string, string> = { home: "Your Cottage", cottage: "Cottage", villa: "Villa", manor: "Manor", dock: "Fishing Dock", mine: "Crystal Mine", farm: "Sunfield Farm", city: "Crystal Hollow" };
-const ORE_HP: Record<string, number> = { copper: 3, iron: 5, quartz: 4, crystal: 6, violet: 6 };
-const GROW = { wheat: 40, carrot: 70 };
+const TITLES: Record<string, string> = { home: "Your Cottage", cottage: "Cottage", villa: "Villa", manor: "Manor", dock: "Crystal Lake", mine: "Crystal Mine", farm: "Sunfield Farm", city: "Crystal Hollow",
+  minegate: "Mine Gate Road", park: "Hollow Park", arena_ext: "Crystal Arena", exchange_ext: "Crystal Exchange", townhall: "Town Hall", th_mayor: "Mayor's Office", th_council: "Council Chamber", th_records: "Records Room",
+  market: "Supermarket", toolshop: "Tool Shop", arena: "Arena Concourse", exchange: "Crystal Exchange", guild: "Miners Guild Hall", barn: "Sunfield Barn", farmhouse: "Sunfield Farmhouse" };
+const OUTDOOR_TRAVEL = ["dock", "mine", "farm", "minegate", "park", "arena_ext", "exchange_ext"];
+const SEASONS = ["Spring", "Summer", "Autumn", "Winter"];
+function gameClock(day0: number, now: number) {
+  const gm = Math.max(0, (now - day0) / 1000) * 2 + 6 * 60;   // 1 real second = 2 game minutes, day starts 06:00
+  const day = Math.floor(gm / 1440) + 1, m = Math.floor(gm % 1440), h = Math.floor(m / 60), mm = m % 60;
+  const ap = h < 12 ? "AM" : "PM", h12 = h % 12 === 0 ? 12 : h % 12;
+  return "Day " + day + " · " + String(h12).padStart(2, "0") + ":" + String(mm).padStart(2, "0") + " " + ap + " · " + SEASONS[Math.floor((day - 1) / 28) % 4];
+}
+const lvl = (xp: number) => Math.floor(xp / 100) + 1;
 const bagCount = (b: Bag) => Object.values(b).reduce((n, v) => n + (v ?? 0), 0);
 
 function Icon({ name, size = 20, className = "" }: { name: string; size?: number; className?: string }) {
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={"/city/v3/icons/" + name + ".png"} width={size} height={size} alt="" className={"pixelated inline-block " + className} draggable={false} />;
+  return <img src={name.startsWith("v7/") ? "/city/v7/icons/" + name.slice(3) + ".png" : "/city/v3/icons/" + name + ".png"} width={size} height={size} alt="" className={"pixelated inline-block " + className} draggable={false} />;
 }
 
 export default function CityGame() {
@@ -80,6 +97,22 @@ export default function CityGame() {
   const nodes = useRef<Record<string, { hp: number; max: number; ore: string; respawn: number }>>({});
   const portraits = useRef<Record<string, string>>({});
   const biteTimer = useRef<number>(0);
+  const [mining, setMining] = useState<{ node: string; ore: Gem } | null>(null);
+  const [fishing2, setFishing2] = useState(false);
+  const [mapOpen, setMapOpen] = useState<null | "map" | "cart">(null);
+  const [panel, setPanel] = useState<null | "events" | "profile" | "tasks" | "settings">(null);
+  const [banners, setBanners] = useState<Banner[]>([]);
+  const [chat, setChat] = useState<ChatMsg[]>([]);
+  const [farmTool, setFarmTool] = useState<FarmTool>("seed_sunberry");
+  const [now, setNow] = useState(() => Date.now());
+  const [musicOff, setMusicOff] = useState(false);
+  const nodeCd = useRef<Record<string, number>>({});
+  const bannerId = useRef(0);
+  const pushBanner = useCallback((icon: string, text: ReactNode, gold?: boolean) => {
+    const id = ++bannerId.current;
+    setBanners((b) => [...b.slice(-3), { id, icon, text, gold }]);
+    window.setTimeout(() => setBanners((b) => b.filter((x) => x.id !== id)), 2600);
+  }, []);
   const [moveMode, setMoveMode] = useState<MoveMode>("tap");
   const chooseMove = useCallback((m: MoveMode) => {
     setMoveMode(m); engineRef.current?.setStick(0, 0);
@@ -99,12 +132,19 @@ export default function CityGame() {
   useEffect(() => {
     try {
       const p = localStorage.getItem(PROFILE_KEY); if (p) setProfile(JSON.parse(p));
-      const s = localStorage.getItem(SAVE_KEY); if (s) setSave({ ...freshSave(1), ...JSON.parse(s) });
+      const s = localStorage.getItem(SAVE_KEY);
+      if (s) {
+        const parsed = JSON.parse(s) as Partial<Save>; const fresh = freshSave(1); const merged: Save = { ...fresh, ...parsed } as Save;
+        if (!parsed.v7) { merged.bag = { ...fresh.bag, ...(parsed.bag ?? {}) }; merged.v7 = true; merged.tiles = fresh.tiles; merged.xp = fresh.xp; merged.day0 = fresh.day0; merged.skates = false; }
+        setSave(merged);
+      }
       setMuted(localStorage.getItem("crystalrush.muted") === "1");
+      setMusicOff(localStorage.getItem("crystalrush.music") === "0");
     } catch { /* first visit */ }
   }, []);
   useEffect(() => { if (phase === "playing") try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* storage full or blocked */ } }, [save, phase]);
   useEffect(() => { sfx.setMuted(muted); try { localStorage.setItem("crystalrush.muted", muted ? "1" : "0"); } catch { /* ignore */ } }, [muted]);
+  useEffect(() => { sfx.setMusicMuted(musicOff); try { localStorage.setItem("crystalrush.music", musicOff ? "0" : "1"); } catch { /* ignore */ } }, [musicOff]);
 
   const say = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast((t) => (t === m ? null : t)), 2400); }, []);
   const upd = useCallback((f: (s: Save) => Save) => setSave((s) => f(s)), []);
@@ -180,9 +220,10 @@ export default function CityGame() {
         let total = 0; for (const [k, v] of Object.entries(s.bag) as [ItemId, number][]) if (v && ["fish", "ore", "crop"].includes(ITEMS[k].kind)) total += ITEMS[k].sell * v;
         return { pages: LINES.mira, choices: [
           { label: total ? "Sell fish, ore and crops" : "Nothing to sell yet", sub: total ? "+" + total + " Gems" : "Catch, mine or grow something first", primary: !!total, disabled: !total, keep: true, onPick: sellAll },
-          { label: "Buy 5 Sunwheat Seeds", sub: "10 Gems", keep: true, disabled: s.gold < 10, onPick: () => buy("seed_wheat", 5) },
-          { label: "Buy 3 Carrot Seeds", sub: "12 Gems", keep: true, disabled: s.gold < 12, onPick: () => buy("seed_carrot", 3) },
-          { label: "Buy 3 Glow Bait", sub: "9 Gems", keep: true, disabled: s.gold < 9, onPick: () => buy("bait", 3) },
+          { label: "Buy 5 Sunberry Seeds", sub: "15 Gems", keep: true, disabled: s.gold < 15, onPick: () => buy("seed_sunberry", 5) },
+          { label: "Buy 5 Wheat Seeds", sub: "10 Gems", keep: true, disabled: s.gold < 10, onPick: () => buy("seed_wheat", 5) },
+          { label: "Buy 3 Moonroot Seeds", sub: "15 Gems", keep: true, disabled: s.gold < 15, onPick: () => buy("seed_moonroot", 3) },
+          { label: "Buy 5 Worm Bait", sub: "15 Gems", keep: true, disabled: s.gold < 15, onPick: () => buy("bait", 5) },
         ] };
       });
       return;
@@ -205,9 +246,11 @@ export default function CityGame() {
     }
     if (id === "ines") {
       talkTo(id, (s) => {
-        const n = s.bag.shard ?? 0;
-        return { pages: n ? LINES.ines : [...LINES.ines, ...LINES.exchange_none], choices: n ? [{ label: "Sell " + n + " Crystal Shard" + (n > 1 ? "s" : ""), sub: "+" + n * 45 + " Gems", primary: true, keep: true,
-          onPick: () => { upd((q) => ({ ...q, gold: q.gold + (q.bag.shard ?? 0) * 45, earned: q.earned + (q.bag.shard ?? 0) * 45, bag: { ...q.bag, shard: 0 } })); sfx.coin(); say("Shards sold"); } }] : undefined };
+        const gems: ItemId[] = ["crystal_blue", "crystal_violet", "crystal_amber", "shard"];
+        const price = (k: ItemId) => (k === "shard" ? 45 : ITEMS[k].sell + 4);
+        const total = gems.reduce((n, k) => n + (s.bag[k] ?? 0) * price(k), 0);
+        return { pages: total ? LINES.ines : [...LINES.ines, ...LINES.exchange_none], choices: total ? [{ label: "Sell all crystals", sub: "+" + total + " Gems (Exchange pays +4 each)", primary: true, keep: true,
+          onPick: () => { upd((q) => { const bag = { ...q.bag }; gems.forEach((k) => delete bag[k]); return { ...q, bag, gold: q.gold + total, earned: q.earned + total }; }); sfx.coin(); say("+" + total + " Gems"); } }] : undefined };
       });
       return;
     }
@@ -249,42 +292,12 @@ export default function CityGame() {
     setBusy(true); e.paused = true; setFade(true); sfx.door();
     await new Promise((r) => window.setTimeout(r, 320));
     await e.loadScene(to, at ?? null, face ?? (to === "city" ? "down" : "up"));
-    if (to === "mine") {
-      const now = Date.now();
-      for (const it of e.scene.interact) if (it.kind === "node") {
-        const ore = (it as Interact & { ore: string }).ore; const n = nodes.current[it.id];
-        if (!n || n.ore !== ore) nodes.current[it.id] = { hp: ORE_HP[ore], max: ORE_HP[ore], ore, respawn: 0 };
-        const st = nodes.current[it.id]; if (st.hp <= 0 && st.respawn > now) e.setSprite(it.id, "ore_rubble"); else { st.hp = st.max; e.setSprite(it.id, "ore_" + ore); }
-      }
-    }
-    if (["dock", "mine", "farm"].includes(to)) { upd((s) => ({ ...s, flags: { ...s.flags, travelled: true } })); setTitle(TITLES[to]); sfx.travel(); window.setTimeout(() => setTitle(null), 1700); }
+    if (OUTDOOR_TRAVEL.includes(to)) { upd((s) => ({ ...s, flags: { ...s.flags, travelled: true } })); setTitle(TITLES[to] ?? e.scene.city); sfx.travel(); window.setTimeout(() => setTitle(null), 1700); }
     setFade(false); e.paused = false; setBusy(false);
   }, [busy, upd]);
 
-  // ------------------------------------------------------------------ farm
-  const plotSprite = useCallback((p: Plot) => {
-    if (p.state === "grass") return "plot_grass"; if (p.state === "tilled") return "plot_tilled"; if (p.state === "ripe") return "plot_ripe_" + p.crop;
-    const st = STARTERS.find((s) => s.id === profileRef.current?.starter); const dur = GROW[p.crop ?? "wheat"] * (st?.id === 3 ? 0.7 : 1) * 1000;
-    const f = (Date.now() - (p.at ?? 0)) / dur; return f < 0.33 ? "plot_seeded" : f < 0.66 ? "plot_sprout" : "plot_grow_" + p.crop;
-  }, []);
-  useEffect(() => {
-    if (phase !== "playing") return;
-    const id = window.setInterval(() => {
-      const e = engineRef.current; if (!e?.scene) return;
-      const now = Date.now();
-      if (e.scene.id === "farm") {
-        const st = STARTERS.find((s) => s.id === profileRef.current?.starter);
-        let changed = false; const plots = saveRef.current.plots.map((p) => {
-          if (p.state === "growing" && now - (p.at ?? 0) >= GROW[p.crop ?? "wheat"] * (st?.id === 3 ? 0.7 : 1) * 1000) { changed = true; return { ...p, state: "ripe" as const }; }
-          return p;
-        });
-        if (changed) upd((s) => ({ ...s, plots }));
-        plots.forEach((p, i) => e.setSprite("plot_" + i, plotSprite(p)));
-      }
-      if (e.scene.id === "mine") for (const [nid, n] of Object.entries(nodes.current)) if (n.hp <= 0 && n.respawn <= now) { n.hp = n.max; e.setSprite(nid, "ore_" + n.ore); const o = e.objById(nid); if (o) e.burst(o.x, o.y - 14, "dust", 10); }
-    }, 500);
-    return () => window.clearInterval(id);
-  }, [phase, upd, plotSprite]);
+  // ------------------------------------------------------------------ v7 clock
+  useEffect(() => { if (phase !== "playing") return; const id = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(id); }, [phase]);
 
   // ------------------------------------------------------------------ interactions
   const onInteract = useCallback((it: Interact) => {
@@ -298,6 +311,7 @@ export default function CityGame() {
       return;
     }
     if (it.npc === "community") { openBoardRef.current(); return; }
+    if (it.kind === "cart") { sfx.tick(); setMapOpen("cart"); return; }
     if (it.kind === "door" && (it as HouseInteract).back && HOUSE_INTERIORS.includes(e.scene.id) && houseReturn.current) {
       const r = houseReturn.current; houseReturn.current = null;
       void travel(r.scene, [r.x, r.y], "down");
@@ -322,96 +336,130 @@ export default function CityGame() {
       return;
     }
     if (it.kind === "node") {
-      const n = nodes.current[it.id]; const o = e.objById(it.id); if (!n || !o) return;
-      if (n.hp <= 0) { e.float(o.x, o.y - 40, "Grows back soon", "#d4fcff"); return; }
-      const tool = s.tools.pickaxe;
-      if (tool.dur <= 0) { sfx.error(); say("Your pickaxe is broken. Smith Garo can repair it."); return; }
-      e.player.dir = o.y - 8 < e.player.y - 4 ? (Math.abs(o.x - e.player.x) > 20 ? (o.x < e.player.x ? "left" : "right") : "up") : "down";
-      sfx.swing();
-      e.playAction("mine", () => {
-        const dmg = (tool.tier + 1) * (st?.id === 1 ? 1.25 : 1);
-        n.hp -= dmg; wear("pickaxe", 1);
-        e.shake(n.hp <= 0 ? 5 : 3, 0.16); e.burst(o.x, o.y - 16, n.ore === "crystal" || n.ore === "violet" ? "crystal" : "spark", 10); sfx.hit();
-        e.hpBar(it.id, o.x, o.y - 48, Math.max(0, n.hp / n.max));
-        if (n.hp <= 0) {
-          n.respawn = Date.now() + 30000; e.setSprite(it.id, "ore_rubble"); sfx.crack(); e.burst(o.x, o.y - 18, "crystal", 22); e.shake(6, 0.25);
-          const drops: [ItemId, number][] = n.ore === "copper" ? [["copper", 2 + (Math.random() < 0.5 ? 1 : 0)]] : n.ore === "iron" ? [["iron", 2]] : n.ore === "quartz" ? [["quartz", 1 + (Math.random() < 0.4 ? 1 : 0)]]
-            : [["shard", 1 + (Math.random() < (st?.id === 1 ? 0.5 : 0.25) ? 1 : 0)], ["quartz", 1]];
-          drops.forEach(([k, v], i) => { addItem(k, v); window.setTimeout(() => e.float(o.x, o.y - 50 - i * 14, "+" + v + " " + ITEMS[k].name, k === "shard" ? "#72e6f4" : "#ffe48a"), i * 160); });
-        }
-      });
-      return;
-    }
-    if (it.kind === "plot") {
-      const idx = Number(it.id.split("_")[1]); const p = s.plots[idx]; const o = e.objById(it.id); if (!o) return;
-      const tool = s.tools.hoe;
-      e.player.dir = o.x < e.player.x - 12 ? "left" : o.x > e.player.x + 12 ? "right" : o.y - 16 < e.player.y ? "up" : "down";
-      if (p.state === "grass") {
-        if (tool.dur <= 0) { sfx.error(); say("Your hoe is broken. Smith Garo can repair it."); return; }
-        e.playAction("farm", () => { wear("hoe", 1); sfx.dig(); e.burst(o.x, o.y - 12, "dust", 12); e.shake(2, 0.1); upd((q) => { const plots = [...q.plots]; plots[idx] = { state: "tilled" }; return { ...q, plots }; }); e.setSprite(it.id, "plot_tilled"); });
-        return;
-      }
-      if (p.state === "tilled") {
-        const crop = (s.bag.seed_wheat ?? 0) > 0 ? "wheat" : (s.bag.seed_carrot ?? 0) > 0 ? "carrot" : null;
-        if (!crop) { sfx.error(); e.float(o.x, o.y - 40, "No seeds", "#ffb7c8"); say("Out of seeds. Mira sells them at the Supermarket."); return; }
-        const key = crop === "wheat" ? "seed_wheat" : "seed_carrot";
-        upd((q) => { const plots = [...q.plots]; plots[idx] = { state: "growing", crop, at: Date.now() }; return { ...q, plots, bag: { ...q.bag, [key]: (q.bag[key] ?? 0) - 1 } }; });
-        e.setSprite(it.id, "plot_seeded"); e.burst(o.x, o.y - 10, "leaf", 6); sfx.tick(); e.float(o.x, o.y - 40, "Planted " + (crop === "wheat" ? "sunwheat" : "carrots"), "#c8f0a0");
-        return;
-      }
-      if (p.state === "growing") {
-        const dur = GROW[p.crop ?? "wheat"] * (st?.id === 3 ? 0.7 : 1); const left = Math.max(1, Math.ceil(dur - (Date.now() - (p.at ?? 0)) / 1000));
-        e.float(o.x, o.y - 40, "Ripe in " + left + "s", "#c8f0a0"); return;
-      }
-      if (p.state === "ripe") {
-        e.playAction("farm", () => {
-          const crop = p.crop ?? "wheat"; const n = (crop === "wheat" ? 3 : 2) + (st?.id === 3 ? 1 : 0) + s.tools.hoe.tier;
-          wear("hoe", 1); addItem(crop, n); sfx.harvest(); e.burst(o.x, o.y - 18, "leaf", 16); e.burst(o.x, o.y - 18, "gold", 6);
-          upd((q) => { const plots = [...q.plots]; plots[idx] = { state: "tilled" }; return { ...q, plots }; }); e.setSprite(it.id, "plot_tilled");
-          e.float(o.x, o.y - 46, "+" + n + " " + ITEMS[crop].name, "#ffe48a");
-        });
-      }
+      const cd = nodeCd.current[it.id] ?? 0;
+      if (cd > Date.now()) { e.float(it.x + it.w / 2, it.y - 30, "Regrowing: " + Math.ceil((cd - Date.now()) / 1000) + "s", "#d4fcff"); return; }
+      if (s.tools.pickaxe.dur <= 0) { sfx.error(); say("Your pickaxe is broken. Smith Garo can repair it."); return; }
+      e.player.dir = "up"; sfx.tick();
+      setMining({ node: it.id, ore: ((it as Interact & { ore?: Gem }).ore ?? "blue") });
       return;
     }
     if (it.kind === "fish") {
-      if (fishing) return;
-      const tool = s.tools.rod;
-      if (tool.dur <= 0) { sfx.error(); say("Your rod is broken. Smith Garo can repair it."); return; }
-      const spot = (it as Interact & { spot: [number, number] }).spot;
-      e.player.dir = spot[1] > e.player.y + 10 ? "down" : spot[0] > e.player.x ? "right" : "left";
-      const useBait = (s.bag.bait ?? 0) > 0;
-      const roll = Math.random() + (useBait ? 0.12 : 0) + (st?.id === 2 ? 0.08 : 0) + tool.tier * 0.05;
-      const fish: ItemId = roll > 1.02 ? "koi" : roll > 0.8 ? "sunfish" : roll > 0.5 ? "carp" : "trout";
-      sfx.cast(); e.paused = true;
-      e.playAction("fish", () => {
-        wear("rod", 2); if (useBait) upd((q) => ({ ...q, bag: { ...q.bag, bait: (q.bag.bait ?? 1) - 1 } }));
-        e.bobber = { x: spot[0], y: spot[1], t: 0, bite: false }; e.burst(spot[0], spot[1], "splash", 8); sfx.splash();
-        setFishing({ stage: "wait", fish });
-        const wait = (useBait ? 1200 : 2200) + Math.random() * (st?.id === 2 ? 1500 : 2500);
-        biteTimer.current = window.setTimeout(() => {
-          if (!e.bobber) return; e.bobber.bite = true; sfx.bite(); e.burst(spot[0], spot[1], "splash", 6); e.float(spot[0], spot[1] - 24, "!", "#ffe48a");
-          setFishing({ stage: "bite", fish });
-          biteTimer.current = window.setTimeout(() => {
-            e.bobber = null; e.paused = false; setFishing(null); sfx.lose(); say("It slipped away. Try again!");
-          }, 1300);
-        }, wait);
-      });
+      if (fishing2) return;
+      if (s.tools.rod.dur <= 0) { sfx.error(); say("Your rod is broken. Smith Garo can repair it."); return; }
+      e.player.dir = "up"; sfx.tick(); setFishing2(true);
       return;
     }
-  }, [busy, travel, openTalk, talkTo, upd, say, wear, addItem, fishing]);
+  }, [busy, travel, openTalk, talkTo, upd, say, fishing2]);
   const onInteractRef = useRef(onInteract); onInteractRef.current = onInteract;
 
   const hook = useCallback(() => {
     const e = engineRef.current; if (!e || fishing?.stage !== "bite") return;
     window.clearTimeout(biteTimer.current); setFishing({ ...fishing, stage: "reel" });
   }, [fishing]);
-  const reelDone = useCallback((ok: boolean) => {
+
+  // ------------------------------------------------------------------ v7: skates, mining, fishing, farming, travel, chat
+  const toggleSkates = useCallback(() => {
+    const on = !saveRef.current.skates; upd((q) => ({ ...q, skates: on }));
+    if (on) sfx.skateOn(); else sfx.skateOff();
+    const indoor = !!engineRef.current?.scene?.indoor;
+    say(on ? (indoor ? "Roller Skates on. They kick in outdoors" : "Roller Skates on: 2x speed!") : "Roller Skates off");
+  }, [upd, say]);
+  useEffect(() => {
+    const e = engineRef.current; if (!e?.scene) return;
+    const out = !e.scene.indoor; e.speedMul = save.skates && out ? 2 : 1; e.skating = save.skates && out;
+  }, [save.skates, hud.scene]);
+  useEffect(() => { if (phase === "playing") setZoneMusic(musicZoneFor(hud.scene, engineRef.current?.scene?.indoor)); }, [hud.scene, phase]);
+
+  const mineSwing = useCallback(() => {
+    const e = engineRef.current; if (!e) return; const node = e.scene.interact.find((q) => q.id === mining?.node);
+    sfx.swing();
+    e.playAction("mine", () => { sfx.hit(); if (node) e.burst(node.x + node.w / 2, node.y - 24, "crystal", 12); e.shake(3, 0.14); });
+  }, [mining]);
+  const mineGem = useCallback((g: Gem, xp: number) => {
+    const id = ("crystal_" + g) as ItemId;
+    addItem(id, 1); wear("pickaxe", 1); upd((q) => ({ ...q, xp: { ...q.xp, mining: q.xp.mining + xp } })); sfx.gem();
+    pushBanner("pickaxe", <>+{xp} <b>Mining XP</b></>); pushBanner("crystal_" + g, <>+1 <b>{ITEMS[id].name}</b></>, true);
+  }, [addItem, wear, upd, pushBanner]);
+  const mineEnd = useCallback((cleared: boolean) => {
+    const e = engineRef.current;
+    if (mining) nodeCd.current[mining.node] = Date.now() + (cleared ? 30000 : 6000);
+    if (cleared) { sfx.crack(); const node = e?.scene.interact.find((q) => q.id === mining?.node); if (node && e) { e.burst(node.x + node.w / 2, node.y - 20, "crystal", 24); e.shake(6, 0.25); } } else sfx.lose();
+    setMining(null);
+  }, [mining]);
+
+  const fishCast = useCallback((withBait: boolean) => {
     const e = engineRef.current; if (!e) return;
-    const f = fishing?.fish ?? "trout"; const b = e.bobber;
-    e.bobber = null; e.paused = false; setFishing(null);
-    if (ok) { addItem(f, 1); if (b) { e.burst(b.x, b.y, "splash", 14); e.float(e.player.x, e.player.y - 70, "+1 " + ITEMS[f].name, f === "koi" ? "#72e6f4" : "#ffe48a"); } e.shake(2, 0.12); }
-    else say("The line went slack. It got away.");
-  }, [fishing, addItem, say]);
+    const spot = (e.scene.interact.find((q) => q.kind === "fish") as (Interact & { spot?: [number, number] }) | undefined)?.spot ?? [e.player.x, e.player.y - 80];
+    if (withBait) upd((q) => ({ ...q, bag: { ...q.bag, bait: Math.max(0, (q.bag.bait ?? 1) - 1) } }));
+    sfx.cast();
+    e.playAction("fish", () => { e.bobber = { x: spot[0], y: spot[1], t: 0, bite: false }; e.burst(spot[0], spot[1], "splash", 8); sfx.splash(); });
+  }, [upd]);
+  const fishBite = useCallback(() => {
+    const e = engineRef.current; if (!e?.bobber) return;
+    e.bobber.bite = true; sfx.bite(); e.burst(e.bobber.x, e.bobber.y, "splash", 6); e.float(e.bobber.x, e.bobber.y - 24, "!", "#ffe48a");
+  }, []);
+  const fishResult = useCallback((caught: boolean) => {
+    const e = engineRef.current; const b = e?.bobber; if (e) e.bobber = null;
+    setFishing2(false); wear("rod", 2);
+    if (caught) {
+      addItem("fish_bass", 1); upd((q) => ({ ...q, xp: { ...q.xp, fishing: q.xp.fishing + 35 } })); sfx.catch();
+      if (b && e) { e.burst(b.x, b.y, "splash", 14); e.float(e.player.x, e.player.y - 90, "+1 Silver Lake Bass", "#ffe48a"); }
+      pushBanner("fishing_rod", <>+35 <b>Fishing XP</b></>); pushBanner("fish_bass", <>Caught: <b>Silver Lake Bass!</b></>, true);
+    } else { sfx.lose(); say("The bass got away. Cast again!"); }
+  }, [wear, addItem, upd, pushBanner, say]);
+
+  const farmTap = useCallback((i: number) => {
+    const e = engineRef.current; const g = e?.scene.farmGrid; if (!e || !g) return;
+    const s = saveRef.current; const t: Tile = s.tiles[i] ?? {}; const nowT = Date.now();
+    const cx = g.x + ((i % g.cols) + 0.5) * (g.w / g.cols), cy = g.y + (Math.floor(i / g.cols) + 0.5) * (g.h / g.rows);
+    e.player.dir = Math.abs(cx - e.player.x) > Math.abs(cy - e.player.y) ? (cx < e.player.x ? "left" : "right") : (cy < e.player.y ? "up" : "down");
+    const farmer = profileRef.current?.starter === 3;
+    const pr = tileProgress(t, nowT);
+    if (t.crop && pr >= 1) {
+      const crop = t.crop as ItemId; const n = 2 + (farmer ? 1 : 0);
+      addItem(crop, n); upd((q) => { const tiles = [...q.tiles]; tiles[i] = {}; return { ...q, tiles, xp: { ...q.xp, farming: q.xp.farming + 20 } }; });
+      sfx.harvest(); e.playAction("farm"); e.burst(cx, cy - 10, "leaf", 14); e.burst(cx, cy - 10, "gold", 6); e.float(cx, cy - 34, "+" + n + " " + ITEMS[crop].name, "#ffe48a");
+      pushBanner(CROP_ICON[crop] ?? "harvest_basket", <>+{n} <b>{ITEMS[crop].name}</b></>, true); pushBanner("harvest_basket", <>+20 <b>Farming XP</b></>);
+      return;
+    }
+    if (t.crop) {
+      if (farmTool === "watering_can" && !t.wet) {
+        const el = nowT - (t.at ?? nowT), remain = (t.dur ?? 0) * 1000 - el;
+        upd((q) => { const tiles = [...q.tiles]; tiles[i] = { ...t, dur: (el + remain / 2) / 1000, wet: true }; return { ...q, tiles, xp: { ...q.xp, farming: q.xp.farming + 4 } }; });
+        sfx.water(); e.burst(cx, cy - 6, "splash", 10); e.float(cx, cy - 34, "Watered! Growing 2x faster", "#9fdcff");
+        return;
+      }
+      const left = Math.max(1, Math.ceil(((t.dur ?? 0) * 1000 - (nowT - (t.at ?? 0))) / 1000));
+      e.float(cx, cy - 34, t.wet ? "Ripe in " + left + "s" : "Ripe in " + left + "s · water it!", "#c8f0a0");
+      return;
+    }
+    if (!farmTool.startsWith("seed_")) { sfx.error(); say("Pick a seed packet on the hotbar to plant"); return; }
+    const have = s.bag[farmTool as ItemId] ?? 0; const info = SEED_INFO[farmTool];
+    if (!have) { sfx.error(); say("Out of " + info.name + " Seeds. Mira sells more at the Supermarket."); return; }
+    upd((q) => { const tiles = [...q.tiles]; tiles[i] = { crop: info.crop, seed: farmTool, at: Date.now(), dur: info.grow * (farmer ? 0.8 : 1) }; return { ...q, tiles, bag: { ...q.bag, [farmTool]: (q.bag[farmTool as ItemId] ?? 1) - 1 }, xp: { ...q.xp, farming: q.xp.farming + 5 } }; });
+    sfx.plant(); e.playAction("farm"); e.burst(cx, cy - 6, "leaf", 8); e.float(cx, cy - 34, "Planted " + info.name, "#c8f0a0");
+  }, [farmTool, addItem, upd, say, pushBanner]);
+
+  const goDest = useCallback((d: Dest) => { setMapOpen(null); houseReturn.current = null; void travel(d.scene, d.at, "down"); }, [travel]);
+  const plantFromBag = useCallback((seed: FarmTool) => {
+    setFarmTool(seed); setBagOpen(false);
+    if (engineRef.current?.scene.id !== "farm") { const d = DESTS.find((q) => q.id === "farm"); if (d) goDest(d); say("Tap a glowing tilled tile to plant"); }
+    else say("Tap a glowing tilled tile to plant");
+  }, [goDest, say]);
+  const sellOne = useCallback((k: ItemId) => {
+    const it = ITEMS[k]; if (!(saveRef.current.bag[k] ?? 0)) return;
+    upd((q) => ({ ...q, gold: q.gold + it.sell, earned: q.earned + it.sell, bag: { ...q.bag, [k]: (q.bag[k] ?? 1) - 1 }, flags: { ...q.flags, sold: true } }));
+    sfx.coin(); pushBanner("coin", <>+{it.sell} <b>{SOFT_CURRENCY}</b></>, true);
+  }, [upd, pushBanner]);
+  const chatId = useRef(0);
+  const sendChat = useCallback((t: string) => { setChat((c) => [...c.slice(-20), { id: ++chatId.current, who: profileRef.current?.name ?? "You", text: t }]); sfx.click(); }, []);
+  const stackPress = useCallback((id: StackId) => {
+    sfx.click();
+    if (id === "skates") { toggleSkates(); return; }
+    if (id === "map") { setPanel(null); setBagOpen(false); setMapOpen((m) => (m ? null : "map")); return; }
+    if (id === "bag") { setPanel(null); setMapOpen(null); setBagOpen((b) => !b); return; }
+    setBagOpen(false); setMapOpen(null); setPanel((p) => (p === id ? null : id));
+  }, [toggleSkates]);
 
   // ------------------------------------------------------------------ engine boot
   useEffect(() => {
@@ -433,39 +481,44 @@ export default function CityGame() {
     eng.preload(SCENES).then(() => {
       if (!alive) return;
       eng.start();
+      window.setTimeout(() => { if (alive) void eng.prefetch(LAZY_SCENES); }, 1500);
       const wait = Math.max(0, 1200 - (performance.now() - t0));
       window.setTimeout(() => { if (alive) { setProgress(1); setReady(true); } }, wait);
     });
     return () => { alive = false; eng.stop(); window.removeEventListener("resize", fit); window.removeEventListener("orientationchange", fit); };
   }, []);
 
-  useEffect(() => { const e = engineRef.current; if (e) { e.paused = !!dlg || phase !== "playing" || bagOpen || board !== null || storeOpen || menuOpen || portraitTouch || !!fishing || busy; if (e.paused) { e.keys.clear(); e.setStick(0, 0); } } }, [dlg, phase, bagOpen, storeOpen, menuOpen, portraitTouch, fishing, busy, board]);
+  useEffect(() => { const e = engineRef.current; if (e) { e.paused = !!dlg || phase !== "playing" || bagOpen || board !== null || storeOpen || menuOpen || portraitTouch || !!fishing || busy || !!mining || fishing2 || !!mapOpen; if (e.paused) { e.keys.clear(); e.setStick(0, 0); } } }, [dlg, phase, bagOpen, storeOpen, menuOpen, portraitTouch, fishing, busy, board, mining, fishing2, mapOpen]);
   useEffect(() => { if (dlg && !engineRef.current?.focus) { /* focus set by talkTo */ } }, [dlg]);
 
   // prompt pill position (React draws it so it can be tapped on touch screens)
   useEffect(() => {
     let raf = 0, last = "";
     const tick = () => {
-      const e = engineRef.current; const r = e && phase === "playing" && !dlg && !fishing ? e.promptRect() : null;
+      const e = engineRef.current; const r = e && phase === "playing" && !dlg && !fishing && !mining && !fishing2 ? e.promptRect() : null;
       const k = r ? Math.round(r.x) + "," + Math.round(r.y) + e?.prompt?.id : "";
       if (k !== last) { last = k; setPr(r); }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [phase, dlg, fishing]);
+  }, [phase, dlg, fishing, mining, fishing2]);
 
   // keyboard
   useEffect(() => {
     const down = (ev: KeyboardEvent) => {
       const e = engineRef.current; if (!e || phase !== "playing") return;
       if ((ev.target as HTMLElement)?.tagName === "INPUT") return;
+      if (mining || fishing2) return;
+      if ((ev.code === "ShiftLeft" || ev.code === "ShiftRight") && !dlg) { if (!ev.repeat) toggleSkates(); return; }
       if (fishing?.stage === "bite" && (ev.code === "Space" || ev.code === "KeyE" || ev.code === "Enter")) { ev.preventDefault(); hook(); return; }
       if (dlg || fishing) return;
-      if (ev.code === "Escape") { setBoard(null); setBagOpen(false); setStoreOpen(false); setMenuOpen(false); return; }
+      if (ev.code === "Escape") { setBoard(null); setBagOpen(false); setStoreOpen(false); setMenuOpen(false); setMapOpen(null); setPanel(null); return; }
+      if (ev.code === "KeyM") { setBagOpen(false); setMapOpen((m) => (m ? null : "map")); return; }
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(ev.code)) ev.preventDefault();
       if (ev.code === "KeyI" || ev.code === "Tab") { ev.preventDefault(); setBagOpen((b) => !b); return; }
-      if (bagOpen || menuOpen) return;
+      if (bagOpen || menuOpen || mapOpen) return;
+      if (e.scene?.id === "farm" && /^Digit[1-5]$/.test(ev.code)) { const tools: FarmTool[] = ["seed_sunberry", "seed_wheat", "seed_moonroot", "watering_can", "harvest_basket"]; setFarmTool(tools[Number(ev.code.slice(5)) - 1]); sfx.click(); return; }
       if (ev.code === "KeyE" || ev.code === "Enter" || ev.code === "Space") { e.interact(); return; }
       if (ev.code === "KeyZ") { e.toggleZoom(); return; }
       if (ev.code === "Digit1") upd((s) => ({ ...s, active: "pickaxe" }));
@@ -476,7 +529,7 @@ export default function CityGame() {
     const up = (ev: KeyboardEvent) => engineRef.current?.key(ev.code, false);
     window.addEventListener("keydown", down); window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
-  }, [phase, dlg, fishing, bagOpen, menuOpen, hook, upd]);
+  }, [phase, dlg, fishing, bagOpen, menuOpen, hook, upd, mining, fishing2, toggleSkates, mapOpen]);
 
   // ------------------------------------------------------------------ start flows
   const tryLandscape = useCallback(async () => {
@@ -494,7 +547,7 @@ export default function CityGame() {
     await e.loadScene("city", cine ? [PLAZA[0], PLAZA[1] + 230] : PLAZA, "up");
     setLeaving(true); setPhase("playing");
     window.setTimeout(() => setLeaving(false), 700);
-    startMusic("town");
+    setZoneMusic("town");
     if (cine) {
       e.walkPath([[PLAZA[0], PLAZA[1] + 90], [PLAZA[0], PLAZA[1]]], 0.9);
       setWelcome(true);
@@ -548,6 +601,49 @@ export default function CityGame() {
   ].filter(Boolean) as string[];
   const active = TASKS.filter((t) => save.tasks[t.id]?.accepted && !save.tasks[t.id]?.done);
   const promptLabel = hud.prompt?.prompt ?? "";
+  const eng = engineRef.current;
+  const farmGrid = hud.scene === "farm" ? eng?.scene?.farmGrid : undefined;
+  const portraitUrl = phase === "playing" ? portraitOf("player") : null;
+  const sceneTitle = TITLES[hud.scene] ?? eng?.scene?.city ?? "Crystal Hollow";
+  const objList: { text: string; ok?: boolean; count?: string }[] = [
+    ...active.map((t) => ({ text: t.title, ok: save.tasks[t.id].progress >= t.goal, count: save.tasks[t.id].progress + "/" + t.goal })),
+    { text: "Meet Mayor Hollis in the Town Hall", ok: save.flags.mayor },
+    { text: "Mine a crystal in the Crystal Mine", ok: save.xp.mining > 0 },
+    { text: "Catch a bass at Crystal Lake", ok: save.xp.fishing > 0 },
+    { text: "Plant a seed on Sunfield Farm", ok: save.xp.farming > 0 },
+    { text: "Sell your haul at the Supermarket", ok: save.flags.sold },
+  ].sort((a, b) => Number(!!a.ok) - Number(!!b.ok));
+  const outfits = profile ? [STARTERS.find((q) => q.id === profile.starter)!.look.outfit].flatMap((o) => [o, o + "_b", o + "_c"]) as Outfit[] : [];
+  const bagEntries: BagEntry[] = (() => {
+    const out: BagEntry[] = [];
+    const kindCls: Record<string, string> = { seed: "seed", gem: "gem", ore: "gem", crop: "crop", fish: "fish", bait: "seed" };
+    for (const k of Object.keys(ITEMS) as ItemId[]) {
+      const n = save.bag[k] ?? 0; if (n <= 0) continue; const it = ITEMS[k]; const v7 = it.icon.startsWith("v7/");
+      const isSeed = it.kind === "seed" && k in SEED_INFO;
+      out.push({ key: k, name: it.name, icon: v7 ? it.icon.slice(3) : undefined, render: v7 ? undefined : () => <Icon name={it.icon} size={40} />, qty: n, cls: kindCls[it.kind] ?? "", kind: it.kind === "seed" ? "seed" : "item",
+        stats: [["Type", it.kind.toUpperCase()], ["Sell", it.sell + " " + SOFT_CURRENCY], ...(isSeed ? [["Grows", SEED_INFO[k].grow + "s"] as [string, string]] : [])], desc: it.note,
+        pill: isSeed ? "PLANTABLE" : it.kind === "gem" ? "EXCHANGE +4" : undefined,
+        actions: [...(isSeed ? [{ label: "PLANT", tone: "e" as const, onClick: () => plantFromBag(k as FarmTool) }] : []), { label: "SELL 1", tone: "g" as const, onClick: () => sellOne(k) }] });
+    }
+    const t = save.tools; const durOf = (id: ToolId) => t[id].dur / MAX_DUR[t[id].tier];
+    out.push({ key: "t_pickaxe", name: TOOL_NAMES.pickaxe[t.pickaxe.tier], icon: "pickaxe", cls: "tool", kind: "tool", lv: "T" + (t.pickaxe.tier + 1), dur: durOf("pickaxe"), stats: [["Durability", t.pickaxe.dur + "/" + MAX_DUR[t.pickaxe.tier]], ["Mining Lv", String(lvl(save.xp.mining))]], desc: "Swing at glowing crystal clusters in the Crystal Mine.", pill: save.active === "pickaxe" ? "EQUIPPED" : undefined,
+      actions: [{ label: save.active === "pickaxe" ? "EQUIPPED" : "EQUIP", tone: "e", disabled: save.active === "pickaxe", onClick: () => { upd((q) => ({ ...q, active: "pickaxe" })); sfx.click(); } }] });
+    out.push({ key: "t_rod", name: "Bamboo " + TOOL_NAMES.rod[t.rod.tier].replace(" Rod", "") + " Rod", icon: "fishing_rod", cls: "tool", kind: "tool", lv: "T" + (t.rod.tier + 1), dur: durOf("rod"), stats: [["Durability", t.rod.dur + "/" + MAX_DUR[t.rod.tier]], ["Fishing Lv", String(lvl(save.xp.fishing))]], desc: "Cast from the end of the Crystal Lake dock.", pill: save.active === "rod" ? "EQUIPPED" : undefined,
+      actions: [{ label: save.active === "rod" ? "EQUIPPED" : "EQUIP", tone: "e", disabled: save.active === "rod", onClick: () => { upd((q) => ({ ...q, active: "rod" })); sfx.click(); } }] });
+    out.push({ key: "t_can", name: "Watering Can", icon: "watering_can", cls: "tool", kind: "tool", stats: [["Effect", "2x growth"], ["Farming Lv", String(lvl(save.xp.farming))]], desc: "Water a growing tile on Sunfield Farm to halve its time left.",
+      actions: [{ label: "EQUIP", tone: "e", onClick: () => plantFromBag("watering_can") }] });
+    out.push({ key: "t_basket", name: "Harvest Basket", icon: "harvest_basket", cls: "tool", kind: "tool", stats: [["Effect", "Harvest"], ["Bonus", profile?.starter === 3 ? "+1 crop" : "None"]], desc: "Tap a READY tile to gather its crop into your bag.",
+      actions: [{ label: "EQUIP", tone: "e", onClick: () => plantFromBag("harvest_basket") }] });
+    out.push({ key: "t_skates", name: "Roller Skates", icon: "roller_skates", cls: "tool", kind: "tool", lv: "2X", stats: [["Speed", "2x outdoors"], ["Shortcut", "Shift"]], desc: "Zip across Crystal City twice as fast. Toggle any time from the HUD.", pill: save.skates ? "EQUIPPED" : undefined,
+      actions: [{ label: save.skates ? "UNEQUIP" : "EQUIP", tone: save.skates ? "r" : "e", onClick: toggleSkates }] });
+    for (const o of outfits) {
+      const look = profile ? { ...profile.look, outfit: o } : null; const on = (outfit ?? profile?.look.outfit) === o;
+      out.push({ key: "s_" + o, name: o.replace("_b", " II").replace("_c", " III").replace(/^./, (c) => c.toUpperCase()) + " Outfit", render: () => (look ? <div className="v7-skin"><CharPreview look={look} mode="idle" scale={1} /></div> : null), cls: "tool", kind: "skin",
+        stats: [["Community", profile ? COMMUNITIES[profile.starter].short : "-"], ["Slot", "Outfit"]], desc: "Same outfit, different colours. Skins mint as NFTs at wallet launch.", pill: on ? "WEARING" : undefined,
+        actions: [{ label: on ? "WEARING" : "EQUIP", tone: "e", disabled: on, onClick: () => { setOutfit(o); outfitRef.current = o; const en = engineRef.current; if (en && profile) void en.setPlayer({ ...profile.look, outfit: o }, profile.name).then(() => { portraits.current = {}; }); sfx.click(); } }] });
+    }
+    return out;
+  })();
 
   return (
     <div className="cr-root fixed inset-0 overflow-hidden bg-[#1c1830] text-white" data-move={moveMode}>
@@ -556,51 +652,13 @@ export default function CityGame() {
 
       {phase === "playing" && (
         <>
-          {/* top left: place */}
-          <div className="cr-hud-tl pointer-events-none absolute left-2 top-2 z-20 flex flex-col gap-1.5 sm:left-3 sm:top-3">
-            <div className="cr-plate">
-              <Icon name={hud.scene === "city" ? "home" : hud.scene === "mine" ? "pickaxe" : hud.scene === "dock" ? "rod" : hud.scene === "farm" ? "rake" : "home"} size={18} />
-              <div className="min-w-0">
-                <div className="cr-plate-title">{TITLES[hud.scene] ?? engineRef.current?.scene?.city ?? "Crystal Hollow"}</div>
-                <div className="cr-plate-sub">{hud.zone}<span className="ml-2 opacity-60">{hud.tileX},{hud.tileY}</span></div>
-              </div>
-            </div>
-            {profile && <button className="cr-comm-badge pointer-events-auto" style={{ ["--cc" as string]: COMMUNITIES[profile.starter].colour }} onClick={() => openBoard(profile.starter)}><Icon name={COMMUNITIES[profile.starter].icon} size={13} /><span>{COMMUNITIES[profile.starter].name}</span></button>}
-            <div className={"cr-obj pointer-events-auto " + (objOpen ? "" : "closed")}>
-              <button className="cr-obj-head" onClick={() => setObjOpen((o) => !o)}><Icon name="scroll" size={14} /> <span>{active.length ? "Tasks" : "Objectives"}</span><span className="ml-auto opacity-70">{objOpen ? "-" : "+"}</span></button>
-              {objOpen && (
-                <ul>
-                  {objectives.slice(0, 2).map((o) => <li key={o}><i />{o}</li>)}
-                  {active.map((t) => { const ts = save.tasks[t.id]; return <li key={t.id} className={ts.progress >= t.goal ? "ok" : ""}><i />{t.title} <b>{ts.progress}/{t.goal}</b></li>; })}
-                  {!objectives.length && !active.length && <li><i />Take a job from Zara at the Task Board</li>}
-                </ul>
-              )}
-            </div>
-          </div>
-          {/* top right: gold, bag, menu */}
-          <div className="cr-hud-tr absolute right-2 top-2 z-20 flex items-start gap-1.5 sm:right-3 sm:top-3">
-            <div className="cr-plate cr-gold"><Icon name="gem" size={20} /><div><div className="cr-plate-sub">{SOFT_CURRENCY}</div><div className="cr-gold-n">{save.gold}</div></div></div>
-            <div className="cr-plate cr-rush"><Icon name="rushcoin" size={20} /><div><div className="cr-plate-sub">{PREMIUM_CURRENCY}</div><div className="cr-rush-n">{save.rush ?? 0}</div></div>
-              <button className="cr-topup" aria-label={"Top up " + PREMIUM_CURRENCY} onClick={() => setStoreOpen(true)}>+</button></div>
-            <button className="cr-sq" aria-label={muted ? "Unmute sound" : "Mute sound"} onClick={() => setMuted((m) => !m)}><Icon name={muted ? "sound_off" : "sound_on"} size={20} /></button>
-            <button className="cr-sq" aria-label="Bag" onClick={() => setBagOpen((b) => !b)}><Icon name="bag" size={20} />{bagCount(save.bag) > 0 && <span className="cr-badge">{bagCount(save.bag)}</span>}</button>
-            <button className="cr-sq" aria-label="Menu" onClick={() => setMenuOpen((m) => !m)}><Icon name="menu" size={18} /></button>
-          </div>
-          {/* bottom left: tools */}
-          <div className={"cr-hud-bl absolute bottom-2 left-2 z-20 flex items-end gap-1.5 sm:bottom-3 sm:left-3 " + (joy ? "joy" : "")}>
-            {(["pickaxe", "rod", "hoe"] as ToolId[]).map((id, i) => {
-              const t = save.tools[id]; const pct = t.dur / MAX_DUR[t.tier];
-              return (
-                <button key={id} onClick={() => upd((s) => ({ ...s, active: id }))} className={"cr-slot " + (save.active === id ? "on" : "")} aria-label={TOOL_NAMES[id][t.tier]}>
-                  <span className="cr-slot-k">{i + 1}</span>
-                  <Icon name={TOOL_ICON[id]} size={26} />
-                  <span className="cr-dur"><i style={{ width: Math.round(pct * 100) + "%", background: pct > 0.5 ? "#72e6f4" : pct > 0.2 ? "#f6c548" : "#e84e42" }} /></span>
-                </button>
-              );
-            })}
-            <div className="cr-plate cr-toolinfo hidden sm:flex"><div><div className="cr-plate-title">{TOOL_NAMES[save.active][save.tools[save.active].tier]}</div><div className="cr-plate-sub">{save.tools[save.active].dur} / {MAX_DUR[save.tools[save.active].tier]} durability</div></div></div>
-          </div>
-          {joy && !dlg && !fishing && !bagOpen && !menuOpen && !storeOpen && board === null && (
+          <TopLeft portrait={portraitUrl} title={sceneTitle} zone={hud.zone} clock={gameClock(save.day0 ?? now, now)} objectives={objList} open={objOpen} onToggle={() => setObjOpen((o) => !o)} />
+          <TopRight gold={save.gold} rush={save.rush ?? 0} onTopUp={() => setStoreOpen(true)} softName={SOFT_CURRENCY} premiumName={PREMIUM_CURRENCY} />
+          <IconStack skates={save.skates} bagCount={bagCount(save.bag)} active={bagOpen ? "bag" : mapOpen ? "map" : panel} onPress={stackPress} events={3} />
+          {farmGrid && eng && <FarmLayer engine={eng} grid={farmGrid} tiles={save.tiles} tool={farmTool} now={now} onTap={farmTap} canPlant={(save.bag[farmTool as ItemId] ?? 0) > 0} />}
+          {farmGrid && !dlg && !bagOpen && <FarmHotbar tool={farmTool} setTool={(t) => { setFarmTool(t); sfx.click(); }} counts={save.bag as Record<string, number>} />}
+          {!mining && !fishing2 && !(farmGrid && joy) && <div className={farmGrid ? "v7-chat-up" : ""}><ChatBar msgs={chat} onSend={sendChat} joy={joy} name={profile?.name ?? "settler"} /></div>}
+          {joy && !dlg && !fishing && !bagOpen && !menuOpen && !storeOpen && board === null && !mining && !fishing2 && !mapOpen && (
             <>
               <Joystick engine={engineRef} />
               <ActionButton ready={!!hud.prompt} label="Use" onPress={() => engineRef.current?.interact()} />
@@ -611,21 +669,22 @@ export default function CityGame() {
               <MoveToggle mode={moveMode} onChange={chooseMove} />
             </div>
           )}
-          {!coarse && <div className="cr-keys pointer-events-none absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 md:block">WASD or click to move · E to interact · I bag · Z zoom</div>}
+          {!coarse && <div className="cr-keys pointer-events-none absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 md:block">WASD or click to move · E interact · Shift skates · M map · I bag</div>}
         </>
       )}
 
       {/* prompt pill near the player, tappable */}
-      {pr && promptLabel && phase === "playing" && !dlg && !fishing && (
+      {pr && promptLabel && phase === "playing" && !dlg && !fishing && !mining && !fishing2 && (
         <button className="cr-prompt absolute z-20" style={{ left: Math.round(pr.x), top: Math.round(pr.y) + 4 }} aria-label={promptLabel}
           onPointerDown={(ev) => ev.stopPropagation()} onClick={() => engineRef.current?.interact()}>
           {!coarse && <kbd>E</kbd>}<span>{promptLabel}</span>
         </button>
       )}
 
-      {fishing?.stage === "bite" && <button className="cr-hook absolute left-1/2 top-[22%] z-30 -translate-x-1/2" onPointerDown={(ev) => { ev.stopPropagation(); hook(); }}>Tap to hook!</button>}
-      {fishing?.stage === "wait" && <div className="cr-plate pointer-events-none absolute left-1/2 top-[22%] z-20 -translate-x-1/2"><div className="cr-plate-title">Waiting for a bite...</div></div>}
-      {fishing?.stage === "reel" && <Fishing fish={fishing.fish} rodTier={save.tools.rod.tier} calm={st?.id === 2} onResult={reelDone} />}
+      {mining && phase === "playing" && <MiningGame key={mining.node} ore={mining.ore} tier={save.tools.pickaxe.tier} onSwing={mineSwing} onGem={mineGem} onEnd={mineEnd} />}
+      {fishing2 && phase === "playing" && <FishingGame bait={save.bag.bait ?? 0} rodTier={save.tools.rod.tier} onCast={fishCast} onBite={fishBite} onReelTick={() => sfx.reel()} onResult={fishResult}
+        onClose={() => { const e = engineRef.current; if (e) e.bobber = null; setFishing2(false); }} />}
+      {phase === "playing" && <Banners items={banners} />}
 
       {dlgData && <Dialogue d={dlgData} onClose={closeDlg} />}
 
@@ -638,7 +697,7 @@ export default function CityGame() {
               {PREMIUM_PACKS.map((pk) => (
                 <div key={pk.id} className="cr-pack">
                   {pk.tag && <span className="cr-pack-tag">{pk.tag}</span>}
-                  <Icon name="rushcoin" size={40} />
+                  <V7Icon name="wallet" size={44} />
                   <div className="cr-pack-n">{pk.coins.toLocaleString("en-US")}</div>
                   <div className="cr-pack-b">{pk.bonus ? "+" + pk.bonus + " bonus" : PREMIUM_CURRENCY}</div>
                   <button className="cr-cta cr-pack-btn" disabled={!PREMIUM_PAYMENTS_LIVE} title="Top ups open with the wallet launch">{PREMIUM_PAYMENTS_LIVE ? "Top up" : "Opens at wallet launch"}</button>
@@ -650,44 +709,44 @@ export default function CityGame() {
         </div>
       )}
 
-      {bagOpen && phase === "playing" && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[rgba(10,8,24,0.45)] p-3" onClick={() => setBagOpen(false)}>
-          <div className="cr-panel cr-bag" onClick={(e) => e.stopPropagation()}>
-            <div className="cr-ob-head"><span className="w-[56px]" /><h2 className="cr-h2">Bag</h2><button className="cr-x static" aria-label="Close" onClick={() => setBagOpen(false)}>X</button></div>
-            <div className="cr-bag-grid">
-              {(Object.keys(ITEMS) as ItemId[]).filter((k) => (save.bag[k] ?? 0) > 0).map((k) => (
-                <div key={k} className="cr-item" title={ITEMS[k].note}>
-                  <Icon name={ITEMS[k].icon} size={32} /><span className="cr-item-n">{save.bag[k]}</span>
-                  <div className="cr-item-name">{ITEMS[k].name}</div><div className="cr-item-sub">{ITEMS[k].kind === "gem" ? "Exchange 45" : ITEMS[k].sell + " each"}</div>
-                </div>
-              ))}
-              {!bagCount(save.bag) && <div className="cr-hint col-span-full py-6 text-center">Your bag is empty. Fish, mine or farm to fill it.</div>}
-            </div>
-          </div>
-        </div>
-      )}
+      {bagOpen && phase === "playing" && <BagModal entries={bagEntries} capacity={60} onClose={() => setBagOpen(false)} />}
 
-      {menuOpen && phase === "playing" && (
-        <div className="absolute inset-0 z-30" onClick={() => setMenuOpen(false)}>
-          <div className="cr-panel cr-menu absolute right-2 top-14 sm:right-3" onClick={(e) => e.stopPropagation()}>
-            <div className="cr-kicker">Settler</div>
-            <div className="cr-plate-title mb-2">{profile?.name} <span className="opacity-60">the {st?.name}</span></div>
-            <button className="cr-cta w-full" onClick={() => setMuted((m) => !m)}><Icon name={muted ? "sound_off" : "sound_on"} size={16} className="mr-2" />{muted ? "Sound off" : "Sound on"}</button>
-            <div className="cr-kicker mt-2">Movement</div>
-            <div className="cr-menu-move">
-              <button className={"cr-cta " + (joy ? "on" : "")} onClick={() => chooseMove("joystick")}>Joystick</button>
-              <button className={"cr-cta " + (!joy ? "on" : "")} onClick={() => chooseMove("tap")}>Tap</button>
-            </div>
-            <button className="cr-cta mt-1.5 w-full" onClick={newCharacter}>New character</button>
-          </div>
-        </div>
-      )}
+      {mapOpen && phase === "playing" && <MapModal here={hud.scene} viaCart={mapOpen === "cart"} onGo={goDest} onClose={() => setMapOpen(null)} />}
 
+      {panel && phase === "playing" && (
+        <Panel title={panel === "events" ? "EVENTS" : panel === "profile" ? "PROFILE" : panel === "tasks" ? "TASKS" : "SETTINGS"} icon={"hud_" + panel} onClose={() => setPanel(null)}>
+          {panel === "settings" && (<>
+            <div className="v7-row"><span>MUSIC</span><button className={"v7-tog " + (!musicOff ? "on" : "")} onClick={() => setMusicOff((m) => !m)}>{musicOff ? "OFF" : "ON"}</button></div>
+            <div className="v7-row"><span>SOUND FX</span><button className={"v7-tog " + (!muted ? "on" : "")} onClick={() => setMuted((m) => !m)}>{muted ? "OFF" : "ON"}</button></div>
+            <div className="v7-row"><span>MOVEMENT</span><span className="flex gap-1"><button className={"v7-tog " + (joy ? "on" : "")} onClick={() => chooseMove("joystick")}>STICK</button><button className={"v7-tog " + (!joy ? "on" : "")} onClick={() => chooseMove("tap")}>TAP</button></span></div>
+            <div className="v7-row"><span>ROLLER SKATES</span><button className={"v7-tog " + (save.skates ? "on" : "")} onClick={toggleSkates}>{save.skates ? "ON" : "OFF"}</button></div>
+            <div className="v7-row"><span className="v7-dimt">SHIFT skates · M map · I bag · E use</span></div>
+            <div className="v7-row"><button className="v7-btn r" style={{ width: "100%" }} onClick={() => { setPanel(null); newCharacter(); }}>NEW CHARACTER</button></div>
+          </>)}
+          {panel === "profile" && profile && (<>
+            <div className="v7-row"><span>{profile.name}</span><span className="v7-gold">{st?.name}</span></div>
+            <div className="v7-row"><span>COMMUNITY</span><button className="v7-tog on" onClick={() => { setPanel(null); openBoard(profile.starter); }}>{COMMUNITIES[profile.starter].short}</button></div>
+            {(["mining", "fishing", "farming"] as const).map((k) => (
+              <div key={k} className="v7-row"><V7Icon name={k === "mining" ? "pickaxe" : k === "fishing" ? "fishing_rod" : "watering_can"} size={18} /><span style={{ width: 70 }}>{k.toUpperCase()} LV {lvl(save.xp[k])}</span><span className="v7-xp"><i style={{ width: (save.xp[k] % 100) + "%" }} /></span></div>
+            ))}
+            <div className="v7-row"><span>EARNED THIS WEEK</span><span className="v7-gold">{save.earned} {SOFT_CURRENCY}</span></div>
+          </>)}
+          {panel === "tasks" && (<>
+            {objList.slice(0, 6).map((o) => <div key={o.text} className="v7-row"><span className={o.ok ? "v7-em" : ""}>{o.ok ? "DONE · " : ""}{o.text}</span>{o.count && <span className="v7-gold">{o.count}</span>}</div>)}
+            <div className="v7-row"><button className="v7-btn g" style={{ width: "100%" }} onClick={() => { setPanel(null); const d = DESTS.find((q) => q.id === "plaza"); if (d) goDest(d); }}>GO TO ZARA&apos;S TASK BOARD</button></div>
+          </>)}
+          {panel === "events" && (<>
+            {[{ t: "Weekly Mining League", p: "Crystal Arena", d: "arena", i: "pickaxe" }, { t: "Silver Bass Derby", p: "Crystal Lake", d: "lake", i: "fish_bass" }, { t: "Sunfield Harvest Fair", p: "Sunfield Farm", d: "farm", i: "harvest_basket" }].map((ev) => (
+              <div key={ev.t} className="v7-row"><V7Icon name={ev.i} size={22} /><span style={{ flex: 1 }}>{ev.t}<br /><span className="v7-dimt">{ev.p}</span></span><button className="v7-tog on" onClick={() => { setPanel(null); const d = DESTS.find((q) => q.id === ev.d); if (d) goDest(d); }}>GO</button></div>
+            ))}
+          </>)}
+        </Panel>
+      )}
 
       {board !== null && phase === "playing" && (() => { const c = COMMUNITIES[board]; const member = (profile?.starter ?? 1) === board; return (
         <div className="absolute inset-0 z-30 grid place-items-center bg-[rgba(8,6,20,0.55)] p-2" onClick={() => setBoard(null)}>
           <div className="cr-panel cr-board" style={{ ["--cc" as string]: c.colour }} onClick={(e) => e.stopPropagation()}>
-            <div className="cr-ob-head"><span className="cr-comm-ico"><Icon name={c.icon} size={20} /></span><div className="min-w-0 flex-1"><h2 className="cr-h2">{c.name}</h2><div className="cr-hint">{c.trade} community of Crystal Hollow</div></div><button className="cr-x static" aria-label="Close" onClick={() => setBoard(null)}>X</button></div>
+            <div className="cr-ob-head"><span className="cr-comm-ico"><V7Icon name={board === 1 ? "pickaxe" : board === 2 ? "fishing_rod" : "watering_can"} size={22} /></span><div className="min-w-0 flex-1"><h2 className="cr-h2">{c.name}</h2><div className="cr-hint">{c.trade} community of Crystal Hollow</div></div><button className="cr-x static" aria-label="Close" onClick={() => setBoard(null)}>X</button></div>
             <div className="cr-board-status">{member ? "You are a member. Welcome, " + (profile?.name ?? profileRef.current?.name ?? "settler") + "!" : "Visiting. This community belongs to the " + c.trade.toLowerCase() + "."} <span>Hub: {c.hub}</span></div>
             <div className="cr-board-grid">
               <div><div className="cr-kicker">Members</div><ul className="cr-board-list">{c.members.map((m) => <li key={m.name}><b>{m.name}</b><span>{m.rank}</span></li>)}{member && <li className="me"><b>{profile?.name}</b><span>New member</span></li>}</ul></div>
@@ -718,7 +777,7 @@ export default function CityGame() {
             <div className="cr-hint mt-2 max-w-[260px]">Crystal Hollow plays in landscape. Turn your phone sideways to continue.</div>
           </div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/city/v3/icons/shard.png" width={36} height={36} alt="" className="pixelated cr-rotate-gem" />
+          <img src="/city/v7/icons/crystal_blue.png" width={36} height={36} alt="" className="cr-rotate-gem" />
         </div>
       )}
     </div>
