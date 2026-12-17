@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { ShoppingBag, Coins, Sparkles, Send, Check, Lock, Backpack } from 'lucide-react';
 import {
-  BATTLE_PASS_COST_RUSD,
+  BATTLE_PASS_COST_RUSH,
   RESOURCE_SELL_PRICES,
   SKIN_CATALOG,
   SUPERMARKET_CATALOG,
@@ -23,7 +23,7 @@ interface Props {
   onBuyShopItem: (itemId: string) => void;
   onSellResource: (itemId: ItemId, qty: number) => void;
   onSellAll: () => void;
-  onUnlockBattlePass: () => void;
+  onBuyBattlePass: () => void;
   onBuySkin: (skinId: SkinId) => void;
   onSendP2PGold: (toPlayerId: string, amount: number, memo: string) => void;
   onUseBerry: () => void;
@@ -37,7 +37,7 @@ export function CityModals({
   onBuyShopItem,
   onSellResource,
   onSellAll,
-  onUnlockBattlePass,
+  onBuyBattlePass,
   onBuySkin,
   onSendP2PGold,
   onUseBerry,
@@ -86,22 +86,22 @@ export function CityModals({
               <h2 className="font-bold text-sm tracking-wide text-white flex items-center gap-2">
                 {modal === 'supermarket' && (
                   <>
-                    <ShoppingBag className="w-4 h-4 text-emerald-400" /> City Supermarket — Greater Market
+                    <ShoppingBag className="w-4 h-4 text-emerald-400" /> City Supermarket - Greater Market
                   </>
                 )}
                 {modal === 'market' && (
                   <>
-                    <Coins className="w-4 h-4 text-amber-400" /> City Market Stall — Sell Resources
+                    <Coins className="w-4 h-4 text-amber-400" /> City Market Stall - Sell Resources
                   </>
                 )}
                 {modal === 'battlepass' && (
                   <>
-                    <Sparkles className="w-4 h-4 text-purple-400" /> Crystal Guild — Battle Pass &amp; Outfits
+                    <Sparkles className="w-4 h-4 text-purple-400" /> Crystal Guild - Battle Pass &amp; Outfits
                   </>
                 )}
                 {modal === 'p2p' && (
                   <>
-                    <Send className="w-4 h-4 text-cyan-400" /> Instant P2P Fiber GOLD Transfer
+                    <Send className="w-4 h-4 text-cyan-400" /> Instant P2P Gems Transfer
                   </>
                 )}
                 {modal === 'backpack' && (
@@ -112,8 +112,8 @@ export function CityModals({
               </h2>
               <p className="text-[11px] font-mono text-zinc-400 mt-0.5">
                 Channel: <span className="text-amber-300 font-bold">{self.channel.goldBalance} GOLD</span> ·{' '}
-                <span className="text-emerald-400 font-bold">{self.channel.rusdBalance.toFixed(2)} RUSD</span> ·{' '}
-                <span className="text-cyan-300">{self.channel.ckbBalance} CKB</span>
+                <span className="text-emerald-400 font-bold">{self.channel.rushBalance.toFixed(2)} Rush Coins</span> ·{' '}
+                <span className="text-cyan-300">{self.channel.bankGems} Gems</span>
               </p>
             </div>
           </div>
@@ -145,9 +145,9 @@ export function CityModals({
             <>
               <div className="flex items-center justify-between p-3.5 rounded-lg bg-zinc-950 border border-amber-500/30">
                 <div>
-                  <div className="text-sm font-semibold text-amber-200">Instant Fiber Market Settlement</div>
+                  <div className="text-sm font-semibold text-amber-200">Instant Rush Market Settlement</div>
                   <div className="text-xs text-zinc-400 mt-0.5">
-                    Sell all harvested ores, fish, and crops directly into your GOLD UDT channel.
+                    Sell all harvested ores, fish, and crops directly into your Gems channel.
                   </div>
                 </div>
                 <button
@@ -195,11 +195,11 @@ export function CityModals({
               <div className="p-4 rounded-lg bg-zinc-950 border border-purple-500/40 flex items-center justify-between gap-4">
                 <div>
                   <div className="text-[10px] font-mono uppercase tracking-wider text-purple-400">
-                    Season 1 · Native Fiber RUSD
+                    Season 1 · Native Rush Rush Coins
                   </div>
                   <div className="text-sm font-bold text-white mt-0.5">CrystalRush Season Battle Pass</div>
                   <div className="text-xs text-zinc-400 mt-0.5">
-                    Unlocks glowing Fiber tool auras + exclusive Void Hunter &amp; Fiber Baron character skins.
+                    Unlocks glowing Rush tool auras + exclusive Void Hunter &amp; Rush Baron character skins.
                   </div>
                 </div>
                 {self.battlePassUnlocked ? (
@@ -208,11 +208,11 @@ export function CityModals({
                   </span>
                 ) : (
                   <button
-                    onClick={onUnlockBattlePass}
-                    disabled={self.channel.rusdBalance < BATTLE_PASS_COST_RUSD}
+                    onClick={onBuyBattlePass}
+                    disabled={self.channel.rushBalance < BATTLE_PASS_COST_RUSH}
                     className="px-4 py-2 rounded-lg bg-purple-500 hover:bg-purple-400 disabled:opacity-35 text-white font-bold text-xs font-mono shrink-0"
                   >
-                    UNLOCK ({BATTLE_PASS_COST_RUSD} RUSD)
+                    UNLOCK ({BATTLE_PASS_COST_RUSH} Rush Coins)
                   </button>
                 )}
               </div>
@@ -244,9 +244,9 @@ export function CityModals({
                           {lockedByBP && <Lock className="w-3 h-3" />}
                           {isEquipped
                             ? 'EQUIPPED'
-                            : skin.costRusd === 0
+                            : skin.costRush === 0
                               ? 'EQUIP'
-                              : `UNLOCK (${skin.costRusd} RUSD)`}
+                              : `UNLOCK (${skin.costRush} Rush Coins)`}
                         </button>
                       </div>
                     </div>
@@ -314,7 +314,7 @@ export function CityModals({
             <div className="space-y-3">
               {remotePlayers.length === 0 ? (
                 <div className="p-4 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-400">
-                  No other players online right now. Open CrystalRush in a second browser tab to test live multiplayer avatars and instant P2P Fiber GOLD transfers!
+                  No other players online right now. Open CrystalRush in a second browser tab to test live multiplayer avatars and instant P2P Gems transfers!
                 </div>
               ) : (
                 <>
@@ -363,7 +363,7 @@ export function CityModals({
                     }}
                     className="w-full py-2.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-black font-bold text-sm"
                   >
-                    Send Instant Fiber GOLD
+                    Send Instant Gems
                   </button>
                 </>
               )}

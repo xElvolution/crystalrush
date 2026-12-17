@@ -19,16 +19,16 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:4000';
 
 export default function SponsorPortalPage() {
   const [caves, setCaves] = useState<SponsorCave[]>([]);
-  const [fiberMode, setFiberMode] = useState<'live_fnn' | 'simulator'>('simulator');
+  const [ledgerMode, setLedgerMode] = useState<'live' | 'simulator'>('simulator');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   // Create cave form
-  const [brandName, setBrandName] = useState('CKB Builders DAO');
-  const [bannerMessage, setBannerMessage] = useState('MINE FREE RUSD IN OUR CAVE');
+  const [brandName, setBrandName] = useState('Crystal Builders Guild');
+  const [bannerMessage, setBannerMessage] = useState('MINE FREE Rush Coins IN OUR CAVE');
   const [accentColor, setAccentColor] = useState('#38bdf8');
-  const [asset, setAsset] = useState<'RUSD' | 'CKB'>('RUSD');
+  const [asset, setAsset] = useState<'RUSH' | 'GEMS'>('RUSH');
   const [totalBudget, setTotalBudget] = useState('50');
   const [rewardPerCrystal, setRewardPerCrystal] = useState('0.5');
   const [durationMinutes, setDurationMinutes] = useState('120');
@@ -39,7 +39,7 @@ export default function SponsorPortalPage() {
       if (!res.ok) return;
       const data = await res.json();
       setCaves(data.caves || []);
-      if (data.fiberMode) setFiberMode(data.fiberMode);
+      if (data.ledgerMode) setLedgerMode(data.ledgerMode);
     } finally {
       setLoading(false);
     }
@@ -88,7 +88,7 @@ export default function SponsorPortalPage() {
     if (res.ok) {
       const data = await res.json();
       setStatusMsg(
-        `Reclaimed ${data.refundAmount} ${data.cave.asset} unmined balance back to ${data.cave.brandName} via instant Fiber settlement!`
+        `Reclaimed ${data.refundAmount} ${data.cave.asset} unmined balance back to ${data.cave.brandName} via instant Rush settlement!`
       );
       await fetchCaves();
     }
@@ -108,12 +108,12 @@ export default function SponsorPortalPage() {
               Back to CrystalRush World
             </Link>
             <span className="px-3 py-1 rounded-full text-[11px] font-mono bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">
-              {fiberMode === 'live_fnn' ? '● LIVE FNN TESTNET' : '● FIBER SIMULATOR'}
+              {ledgerMode === 'live' ? '● LIVE LEDGER' : '● LOCAL LEDGER'}
             </span>
           </div>
           <div className="flex items-center gap-2 text-amber-300 font-mono text-xs">
             <Megaphone className="w-4 h-4" />
-            <span>B2B / Creator Marketing Primitive on Nervos Fiber</span>
+            <span>B2B / Creator Marketing Primitive on CrystalRush</span>
           </div>
         </div>
 
@@ -124,7 +124,7 @@ export default function SponsorPortalPage() {
             CrystalRush Sponsor Cave Portal
           </h1>
           <p className="text-sm text-slate-300 mt-2 max-w-3xl">
-            Fund a branded cave shaft inside the live multiplayer Crystal Mine with a Nervos Fiber channel pool. Players see your pixel-art banner, mine your branded crystals for instant hold-invoice rewards, and you can reclaim 100% of any unmined remainder balance in one click.
+            Fund a branded cave shaft inside the live multiplayer Crystal Mine with a Rush wallet pool. Players see your pixel-art banner, mine your branded crystals for instant hold-invoice rewards, and you can reclaim 100% of any unmined remainder balance in one click.
           </p>
         </div>
 
@@ -167,19 +167,19 @@ export default function SponsorPortalPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-mono text-slate-400 mb-1">Fiber Asset</label>
+                <label className="block text-xs font-mono text-slate-400 mb-1">Rush Asset</label>
                 <select
                   value={asset}
                   onChange={(e) => {
-                    const next = e.target.value as 'RUSD' | 'CKB';
+                    const next = e.target.value as 'RUSH' | 'GEMS';
                     setAsset(next);
-                    setTotalBudget(next === 'CKB' ? '500' : '50');
-                    setRewardPerCrystal(next === 'CKB' ? '15' : '0.5');
+                    setTotalBudget(next === 'GEMS' ? '500' : '50');
+                    setRewardPerCrystal(next === 'GEMS' ? '15' : '0.5');
                   }}
                   className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white font-mono"
                 >
-                  <option value="RUSD">RUSD (Testnet)</option>
-                  <option value="CKB">CKB (Testnet)</option>
+                  <option value="RUSH">Rush Coins</option>
+                  <option value="GEMS">Gems</option>
                 </select>
               </div>
               <div>
@@ -239,7 +239,7 @@ export default function SponsorPortalPage() {
               disabled={submitting}
               className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 disabled:opacity-50 text-slate-950 font-black text-sm tracking-wide transition"
             >
-              {submitting ? 'FUNDING FIBER CHANNEL...' : `FUND SPONSORED CAVE (${totalBudget} ${asset})`}
+              {submitting ? 'FUNDING RUSH CHANNEL...' : `FUND SPONSORED CAVE (${totalBudget} ${asset})`}
             </button>
           </form>
 
@@ -344,7 +344,7 @@ export default function SponsorPortalPage() {
                     {/* Pool progress bar */}
                     <div>
                       <div className="flex justify-between text-[10px] font-mono text-slate-400 mb-1">
-                        <span>Fiber Pool Remaining ({pctRemaining}%)</span>
+                        <span>Rush Pool Remaining ({pctRemaining}%)</span>
                         <span>
                           {cave.metrics.crystalsMined} crystals mined · {cave.rewardPerCrystal} {cave.asset}/crystal
                         </span>

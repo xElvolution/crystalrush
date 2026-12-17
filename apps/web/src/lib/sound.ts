@@ -74,7 +74,7 @@ class RetroAudio {
     this.tone(660, 0.14, 'sine', 0.09, 0.1, 880);
   }
 
-  playFiberSettleFanfare() {
+  playSettleFanfare() {
     this.tone(523.25, 0.09, 'square', 0.07, 0);
     this.tone(659.25, 0.09, 'square', 0.07, 0.08);
     this.tone(783.99, 0.09, 'square', 0.07, 0.16);

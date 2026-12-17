@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'CrystalRush — 16-Bit Nervos Fiber Multiplayer RPG',
+  title: 'CrystalRush - 16-Bit Crystal Hollow RPG',
   description:
-    'Multiplayer 16-bit shared-city resource RPG powered by instant Nervos Fiber micropayments, dual assets (GOLD UDT + CKB/RUSD), hold-invoice geode extraction, and Sponsored Caves.',
+    'CrystalRush is a 16-bit shared-city tycoon RPG: mine, fish and farm, then trade with Gems and Rush Coins in Crystal Hollow.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

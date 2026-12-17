@@ -26,7 +26,7 @@ export const NPC_LOCATIONS = [
   { id: 'quartermaster', name: 'Quartermaster Briggs', role: 'Starter Gear', tx: 36, ty: 18, color: '#38bdf8' },
   { id: 'supermarket', name: 'City Supermarket', role: 'Tools & Repairs', tx: 25, ty: 15, color: '#10b981' },
   { id: 'market', name: 'Market Stall', role: 'Sell Resources', tx: 41, ty: 15, color: '#fb923c' },
-  { id: 'battlepass', name: 'Battle Pass Booth', role: 'CKB/RUSD Skins', tx: 33, ty: 13, color: '#c084fc' },
+  { id: 'battlepass', name: 'Battle Pass Booth', role: 'Gems/Rush Coins Skins', tx: 33, ty: 13, color: '#c084fc' },
 ] as const;
 
 export const RESOURCE_SELL_PRICES: Record<ItemId, { name: string; sellGold: number; icon: string }> = {
@@ -44,14 +44,14 @@ export const SUPERMARKET_CATALOG: ShopCatalogItem[] = [
   {
     id: 'repair_kit',
     name: 'All-Tool Repair Kit',
-    description: 'Restores equipped tools back to full durability via instant GOLD Fiber payment.',
+    description: 'Restores equipped tools back to full durability via instant Gems payment.',
     category: 'repair',
     costGold: 20,
   },
   {
     id: 'iron_pickaxe',
     name: 'Iron Pickaxe',
-    description: 'Sturdy pickaxe (30 durability) — mines rocks & Void Geodes faster.',
+    description: 'Sturdy pickaxe (30 durability) - mines rocks & Void Geodes faster.',
     category: 'tool',
     costGold: 45,
     toolType: 'pickaxe',
@@ -94,14 +94,14 @@ export const SUPERMARKET_CATALOG: ShopCatalogItem[] = [
   },
 ];
 
-export const BATTLE_PASS_COST_RUSD = 1.5;
+export const BATTLE_PASS_COST_RUSH = 1.5;
 
 export const SKIN_CATALOG: SkinCatalogItem[] = [
   {
     id: 'default',
     name: 'Town Rookie',
     description: 'Classic Yorokobi-inspired traveler tunic.',
-    costRusd: 0,
+    costRush: 0,
     primaryColor: '#3b82f6',
     accentColor: '#fbbf24',
   },
@@ -109,7 +109,7 @@ export const SKIN_CATALOG: SkinCatalogItem[] = [
     id: 'azure_ranger',
     name: 'Azure Lake Ranger',
     description: 'Crisp aqua cloak with silver trim.',
-    costRusd: 0.4,
+    costRush: 0.4,
     primaryColor: '#06b6d4',
     accentColor: '#e0f2fe',
   },
@@ -117,24 +117,24 @@ export const SKIN_CATALOG: SkinCatalogItem[] = [
     id: 'ember_smith',
     name: 'Ember Mine Smith',
     description: 'Forged crimson vest with molten gold gauntlets.',
-    costRusd: 0.6,
+    costRush: 0.6,
     primaryColor: '#ef4444',
     accentColor: '#fde047',
   },
   {
     id: 'void_hunter',
     name: 'Void Crystal Hunter',
-    description: 'Battle Pass exclusive — glowing amethyst armor & tool aura.',
-    costRusd: 0.8,
+    description: 'Battle Pass exclusive - glowing amethyst armor & tool aura.',
+    costRush: 0.8,
     requiresBattlePass: true,
     primaryColor: '#a855f7',
     accentColor: '#38bdf8',
   },
   {
     id: 'golden_baron',
-    name: 'Fiber Baron',
-    description: 'Battle Pass exclusive — gilded royal cape with shimmering trail.',
-    costRusd: 1.2,
+    name: 'Rush Baron',
+    description: 'Battle Pass exclusive - gilded royal cape with shimmering trail.',
+    costRush: 1.2,
     requiresBattlePass: true,
     primaryColor: '#eab308',
     accentColor: '#fef08a',
@@ -142,6 +142,6 @@ export const SKIN_CATALOG: SkinCatalogItem[] = [
 ];
 
 export const HOLD_INVOICE_TTL_MS = 120_000; // 2 minutes to return to City before timeout cancel
-export const VOID_GEODE_REWARD_RUSD = 0.25;
+export const VOID_GEODE_REWARD_RUSH = 0.25;
 export const STARTER_GOLD_REWARD = 50;
 export const STARTER_TOOL_DURABILITY = 15;

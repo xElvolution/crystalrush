@@ -2,13 +2,13 @@
 
 import React from 'react';
 import { X, Zap, Lock, CheckCircle2, XCircle, Radio } from 'lucide-react';
-import type { FiberPaymentEvent } from '@crystalrush/shared';
+import type { PaymentEvent } from '@crystalrush/shared';
 
 interface Props {
   open: boolean;
   onClose: () => void;
-  payments: FiberPaymentEvent[];
-  fiberMode: 'live_fnn' | 'simulator';
+  payments: PaymentEvent[];
+  ledgerMode: 'live' | 'simulator';
   channelId?: string;
 }
 
@@ -17,7 +17,7 @@ function truncateHash(hash: string): string {
   return `${hash.slice(0, 8)}…${hash.slice(-6)}`;
 }
 
-export function LiveFiberFeed({ open, onClose, payments, fiberMode, channelId }: Props) {
+export function LivePaymentFeed({ open, onClose, payments, ledgerMode, channelId }: Props) {
   if (!open) return null;
 
   return (
@@ -26,21 +26,21 @@ export function LiveFiberFeed({ open, onClose, payments, fiberMode, channelId }:
         <div className="flex items-center gap-2">
           <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
           <div>
-            <div className="text-xs font-bold text-zinc-100">Live Fiber Wallet Feed</div>
+            <div className="text-xs font-bold text-zinc-100">Live Rush Wallet Feed</div>
             <div className="text-[10px] font-mono text-zinc-400 flex items-center gap-1.5">
               <span
                 className={`inline-block w-1.5 h-1.5 rounded-full ${
-                  fiberMode === 'live_fnn' ? 'bg-emerald-400' : 'bg-amber-400'
+                  ledgerMode === 'live' ? 'bg-emerald-400' : 'bg-amber-400'
                 }`}
               />
-              {fiberMode === 'live_fnn' ? 'LIVE FNN TESTNET' : 'FIBER SIMULATOR'}
+              {ledgerMode === 'live' ? 'LIVE LEDGER' : 'LOCAL LEDGER'}
             </div>
           </div>
         </div>
         <button
           onClick={onClose}
           className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-white"
-          title="Close Fiber Feed"
+          title="Close Rush Feed"
         >
           <X className="w-4 h-4" />
         </button>
@@ -56,7 +56,7 @@ export function LiveFiberFeed({ open, onClose, payments, fiberMode, channelId }:
       <div className="flex-1 overflow-y-auto p-2 space-y-1.5 bg-[#08080a]">
         {payments.length === 0 ? (
           <div className="text-center text-xs text-zinc-500 py-8 font-mono">
-            Waiting for Fiber channel events...
+            Waiting for Rush wallet events...
           </div>
         ) : (
           payments.map((ev) => {
@@ -65,9 +65,9 @@ export function LiveFiberFeed({ open, onClose, payments, fiberMode, channelId }:
             const isHoldCancel = ev.kind === 'hold_cancel';
 
             const assetColor =
-              ev.asset === 'GOLD'
+              ev.asset === 'GEMS'
                 ? 'text-amber-300 bg-amber-500/10 border-amber-500/30'
-                : ev.asset === 'RUSD'
+                : ev.asset === 'RUSH'
                   ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/30'
                   : 'text-cyan-300 bg-cyan-500/10 border-cyan-500/30';
 

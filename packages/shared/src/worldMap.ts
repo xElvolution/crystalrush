@@ -272,7 +272,7 @@ export function createInitialResourceNodes(): ResourceNode[] {
     });
   }
 
-  // Volatile Void Geodes (deep east mine — trigger Fiber Hold Invoices!)
+  // Volatile Void Geodes (deep east mine - trigger geode holds!)
   const geodeCoords = [
     [62, 16], [64, 19], [64, 22], [62, 24], [64, 32],
   ];

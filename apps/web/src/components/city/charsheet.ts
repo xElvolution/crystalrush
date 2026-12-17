@@ -190,12 +190,57 @@ const PLAYER_GEAR_OFF = (l: Look) => l.hat !== "tophat";
 const sheetCache = new Map<string, Promise<HTMLCanvasElement>>();
 export function lookKey(l: Look, a: Action) { return [l.bt, l.skin, l.hair, l.hairColor, l.outfit, l.hat ?? "-", a].join("."); }
 
+/** Painted v8 walk sheets for the three starter jobs (256x256, 4x4 grid of 64px cells, same layout as composeSheet). */
+const V8_ROLES = ["miner", "fisher", "farmer"] as const;
+type V8Role = (typeof V8_ROLES)[number];
+/** Outfit colour variants recolour only the signature garment (miner vest, fisher vest, farmer overalls). */
+const V8_GARMENT: Record<V8Role, { lo: number; hi: number; minS: number }> = {
+  miner: { lo: 345, hi: 16, minS: 0.32 },
+  fisher: { lo: 200, hi: 245, minS: 0.18 },
+  farmer: { lo: 195, hi: 235, minS: 0.2 },
+};
+const V8_SHIFT: Record<string, number> = { b: 125, c: 245 };
+function v8RoleOf(outfit: Outfit): { role: V8Role; variant: string } | null {
+  const [base, variant] = outfit.split("_");
+  return (V8_ROLES as readonly string[]).includes(base) ? { role: base as V8Role, variant: variant ?? "" } : null;
+}
+const V8_SHEETS = new WeakSet<object>();
+/** True for the painted v8 starter sheets (drawn 1:1 by the engine). */
+export function isV8Sheet(s: unknown) { return typeof s === "object" && s !== null && V8_SHEETS.has(s); }
+function v8Sheet(role: V8Role, variant: string): Promise<HTMLCanvasElement> {
+  return img("../v8/" + role + "_walk").then((im) => {
+    const c = document.createElement("canvas"); c.width = 256; c.height = 256; V8_SHEETS.add(c);
+    const x = c.getContext("2d")!; x.imageSmoothingEnabled = false; x.drawImage(im, 0, 0, 256, 256);
+    const shift = V8_SHIFT[variant];
+    if (!shift) return c;
+    const g = V8_GARMENT[role], d = x.getImageData(0, 0, 256, 256), px = d.data;
+    for (let i = 0; i < px.length; i += 4) {
+      if (!px[i + 3]) continue;
+      const r = px[i] / 255, gg = px[i + 1] / 255, b = px[i + 2] / 255;
+      const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), l = (mx + mn) / 2, dl = mx - mn;
+      if (dl < 0.04) continue;
+      const sat = dl / (1 - Math.abs(2 * l - 1));
+      let h = mx === r ? ((gg - b) / dl) % 6 : mx === gg ? (b - r) / dl + 2 : (r - gg) / dl + 4;
+      h = (h * 60 + 360) % 360;
+      const inBand = g.lo <= g.hi ? h >= g.lo && h <= g.hi : h >= g.lo || h <= g.hi;
+      if (!inBand || sat < g.minS) continue;
+      const nh = (h + shift) % 360, C = (1 - Math.abs(2 * l - 1)) * sat, X = C * (1 - Math.abs(((nh / 60) % 2) - 1)), m = l - C / 2;
+      const [r1, g1, b1] = nh < 60 ? [C, X, 0] : nh < 120 ? [X, C, 0] : nh < 180 ? [0, C, X] : nh < 240 ? [0, X, C] : nh < 300 ? [X, 0, C] : [C, 0, X];
+      px[i] = Math.round((r1 + m) * 255); px[i + 1] = Math.round((g1 + m) * 255); px[i + 2] = Math.round((b1 + m) * 255);
+    }
+    x.putImageData(d, 0, 0);
+    return c;
+  });
+}
+
 /** Compose a 256x256 sheet: columns are down, left, up, right; rows are 4 frames. */
 export function composeSheet(l: Look, action: Action = "walk"): Promise<HTMLCanvasElement> {
   const key = lookKey(l, action);
   let p = sheetCache.get(key);
   if (p) return p;
   p = (async () => {
+    const v8 = action === "walk" ? v8RoleOf(l.outfit) : null;
+    if (v8) return v8Sheet(v8.role, v8.variant);
     const tool = action !== "walk";
     const names: (string | null)[] = [
       tool ? "toolback_" + l.bt + "_" + action : null,

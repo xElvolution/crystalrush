@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
-import { FiberClient } from './fiberClient.js';
+import { LedgerClient } from './ledgerClient.js';
 import { WorldEngine } from './worldEngine.js';
 
 const PORT = Number(process.env.PORT || 4000);
@@ -13,26 +13,26 @@ async function main() {
   await app.register(cors, { origin: true });
   await app.register(websocket);
 
-  const fiber = new FiberClient();
-  const isLive = await fiber.probeNode();
+  const ledger = new LedgerClient();
+  const isLive = await ledger.probeNode();
   app.log.info(
     isLive
-      ? `Connected to live Nervos Fiber node (fnn) at ${fiber.getNodeSummary().url}`
-      : `Nervos Fiber node (fnn) not detected — running in high-fidelity Fiber Simulator mode (set FNN_RPC_URL to switch to live testnet)`
+      ? 'CrystalRush ledger ready'
+      : 'CrystalRush ledger running in local mode'
   );
 
-  const world = new WorldEngine(fiber);
+  const world = new WorldEngine(ledger);
 
   app.get('/api/health', async () => ({
     ok: true,
-    fiberMode: fiber.mode,
-    fnnNode: fiber.getNodeSummary(),
+    ledgerMode: ledger.mode,
+    ledgerNode: ledger.getNodeSummary(),
     timestamp: Date.now(),
   }));
 
   app.get('/api/sponsors', async () => ({
     caves: world.getSponsorCaves(),
-    fiberMode: fiber.mode,
+    ledgerMode: ledger.mode,
   }));
 
   app.post<{
@@ -40,7 +40,7 @@ async function main() {
       brandName: string;
       bannerMessage: string;
       accentColor: string;
-      asset: 'CKB' | 'RUSD';
+      asset: 'GEMS' | 'RUSH';
       totalBudget: number;
       rewardPerCrystal?: number;
       durationMinutes?: number;
@@ -54,7 +54,7 @@ async function main() {
       brandName: body.brandName,
       bannerMessage: body.bannerMessage || 'MINE BRANDED CRYSTALS',
       accentColor: body.accentColor || '#10b981',
-      asset: body.asset === 'CKB' ? 'CKB' : 'RUSD',
+      asset: body.asset === 'GEMS' ? 'GEMS' : 'RUSH',
       totalBudget: Number(body.totalBudget),
       rewardPerCrystal: body.rewardPerCrystal ? Number(body.rewardPerCrystal) : undefined,
       durationMinutes: body.durationMinutes ? Number(body.durationMinutes) : 60,

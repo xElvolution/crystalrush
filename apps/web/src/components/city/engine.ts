@@ -1,6 +1,6 @@
 /* Crystal Hollow engine: scenes, canvas renderer, movement, collisions, y-sorting, camera, effects and town folk. */
 
-import { composeSheet, FOLK, type Look, type Action } from "./charsheet";
+import { composeSheet, FOLK, isV8Sheet, type Look, type Action } from "./charsheet";
 
 export type Rect = [number, number, number, number];
 export interface SpriteInfo { w: number; h: number; ax: number; ay: number }
@@ -23,6 +23,8 @@ export type Dir = "down" | "left" | "up" | "right";
 const BASE = "/city/v3/";
 const DIRS: Record<Dir, number> = { down: 0, left: 1, up: 2, right: 3 };
 const FEET_W = 14, FEET_H = 6, CELL = 16, SPEED = 104;
+/** layered (pre v8) sheets are drawn smaller so every body matches the painted v8 starters (40px tall in a 64px cell) */
+const LEGACY_K = 0.7;
 
 const assetUrl = (g: string) => (g.startsWith("/") ? g : BASE + g);
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -31,7 +33,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 
 export interface Actor {
   name: string; sheet: CanvasImageSource; x: number; y: number; dir: Dir; moving: boolean; anim: number; id?: string;
-  path: [number, number][]; route?: [number, number][]; routeIdx: number; idle: number; idleFor: number; isPlayer?: boolean; homeFace?: Dir;
+  path: [number, number][]; route?: [number, number][]; routeIdx: number; idle: number; idleFor: number; isPlayer?: boolean; homeFace?: Dir; stuck?: number;
 }
 interface Particle { x: number; y: number; vx: number; vy: number; g: number; life: number; max: number; c: string; s: number; kind: "px" | "spark" | "ring" }
 interface Floater { x: number; y: number; t: number; text: string; c: string }
@@ -126,6 +128,10 @@ export class CityEngine {
     this.buildGrid();
     const [sx, sy] = at ?? sc.spawn;
     this.player.x = sx; this.player.y = sy; this.player.path = []; this.player.dir = face ?? "down"; this.player.moving = false;
+    if (this.hits(sx, sy)) {   // never start a scene inside furniture or a wall
+      const f = this.nearestFree(Math.floor(sx / CELL), Math.floor(sy / CELL));
+      if (f) { this.player.x = f[0] * CELL + CELL / 2; this.player.y = f[1] * CELL + CELL / 2 + 3; }
+    }
     this.pendingInteract = null; this.marker = null; this.prompt = null; this.focus = null; this.focusMul = 1; this.focusFrom = 1; this.focusTo = 1; this.focusT = 1;
     this.npcs = sc.npcs.map((n, i) => ({
       name: n.name, sheet: this.folkSheets[n.sheet], x: n.route[0][0], y: n.route[0][1], dir: n.face ?? "down", moving: false, id: n.id, homeFace: n.face,
@@ -289,21 +295,33 @@ export class CityEngine {
   moveActor(a: Actor, dx: number, dy: number, dt: number, collide: boolean) {
     const len = Math.hypot(dx, dy);
     if (len < 1e-4) { a.moving = false; return; }
-    const sp = (a.isPlayer ? SPEED * this.speedMul : SPEED * 0.5) * this.charK() * dt;
+    const sp = this.speedOf(a) * dt;
     const vx = (dx / len) * sp, vy = (dy / len) * sp;
     if (Math.abs(dx) > Math.abs(dy) * 1.05) a.dir = dx < 0 ? "left" : "right"; else a.dir = dy < 0 ? "up" : "down";
     if (!collide) { a.x += vx; a.y += vy; }
     else { if (!this.hits(a.x + vx, a.y)) a.x += vx; if (!this.hits(a.x, a.y + vy)) a.y += vy; }
     a.moving = true; a.anim += dt * 8;
   }
+  /** Walk along a path. The player obeys colliders on every step (slides along walls, stops when blocked) so tap-to-move can never cross furniture. */
   followPath(a: Actor, dt: number) {
     const p = a.path[0]; if (!p) { a.moving = false; return true; }
     const dx = p[0] - a.x, dy = p[1] - a.y, d = Math.hypot(dx, dy);
-    const step = (a.isPlayer ? SPEED * this.speedMul : SPEED * 0.5) * this.charK() * dt;
-    if (d <= step) { a.x = p[0]; a.y = p[1]; a.path.shift(); a.moving = true; a.anim += dt * 8; return !a.path.length; }
-    this.moveActor(a, dx, dy, dt, false);
+    const step = this.speedOf(a) * dt;
+    const collide = !!a.isPlayer;
+    if (d <= step) {
+      if (!collide || !this.hits(p[0], p[1])) { a.x = p[0]; a.y = p[1]; }
+      a.path.shift(); a.moving = true; a.anim += dt * 8; a.stuck = 0; return !a.path.length;
+    }
+    const bx = a.x, by = a.y;
+    this.moveActor(a, dx, dy, dt, collide);
+    if (collide && Math.hypot(a.x - bx, a.y - by) < step * 0.25) {
+      a.stuck = (a.stuck ?? 0) + dt;
+      if (a.stuck > 0.2) { a.path = []; a.moving = false; a.stuck = 0; this.pendingInteract = null; this.marker = null; }
+    } else a.stuck = 0;
     return false;
   }
+  /** One movement speed for keyboard, joystick and tap-to-move. */
+  speedOf(a: Actor) { return (a.isPlayer ? SPEED * this.speedMul : SPEED * 0.5) * this.charK(); }
   update(dt: number) {
     this.t += dt;
     const p = this.player, k = this.keys, sc = this.scene;
@@ -328,7 +346,7 @@ export class CityEngine {
       if (k.has("KeyS") || k.has("ArrowDown")) dy += 1;
       const sx = this.stick.x, sy = this.stick.y, sm = Math.hypot(sx, sy);
       if (dx || dy) this.moveActor(p, dx, dy, dt, true);
-      else if (sm > 0.001) this.moveActor(p, sx, sy, dt * Math.min(1, sm), true);   // analog: same top speed and collisions as WASD
+      else if (sm > 0.12) this.moveActor(p, sx, sy, dt, true);   // joystick: exactly the same speed and collisions as keys and tap-to-move
       else if (p.path.length) {
         if (this.followPath(p, dt)) { this.marker = null; if (this.pendingInteract) { const it = this.pendingInteract; this.pendingInteract = null; this.faceToward(it); this.opts.onInteract(it); } }
       } else p.moving = false;
@@ -393,7 +411,9 @@ export class CityEngine {
   /** actors are drawn larger in rooms whose art is painted at a closer scale (house interiors) */
   charK() { return this.scene?.charScale ?? 1; }
   drawActor(a: Actor) {
-    const c = this.ctx, x = Math.round(a.x), y = Math.round(a.y), k = this.charK();
+    const c = this.ctx, x = Math.round(a.x), y = Math.round(a.y), k0 = this.charK();
+    const legacy = !isV8Sheet(a.sheet);
+    const k = legacy ? k0 * LEGACY_K : k0;
     const S = Math.round(64 * k), ox = Math.round(32 * k), oy = Math.round(61 * k);
     c.fillStyle = "rgba(24,22,48,0.32)";
     c.beginPath(); c.ellipse(x + 1, y - 1, 10 * k, 4 * k, 0, 0, Math.PI * 2); c.fill();
@@ -407,9 +427,10 @@ export class CityEngine {
     if (a.isPlayer && this.action) {
       const sh = this.actionSheets[this.action.kind];
       const fr = Math.min(3, Math.floor(this.action.t / 0.11));
-      if (sh) { c.drawImage(sh, DIRS[a.dir] * 64, fr * 64, 64, 64, x - ox, y - oy, S, S); return; }
+      const ak = k0 * LEGACY_K, aS = Math.round(64 * ak);
+      if (sh) { c.drawImage(sh, DIRS[a.dir] * 64, fr * 64, 64, 64, x - Math.round(32 * ak), y - Math.round(61 * ak), aS, aS); return; }
     }
-    if (a.isPlayer && this.bobber && this.actionSheets.fish) { c.drawImage(this.actionSheets.fish, DIRS[a.dir] * 64, 3 * 64, 64, 64, x - ox, y - oy, S, S); return; }
+    if (a.isPlayer && this.bobber && this.actionSheets.fish) { const ak = k0 * LEGACY_K, aS = Math.round(64 * ak); c.drawImage(this.actionSheets.fish, DIRS[a.dir] * 64, 3 * 64, 64, 64, x - Math.round(32 * ak), y - Math.round(61 * ak), aS, aS); return; }
     const bob = !a.moving && Math.floor(this.t * 1.4 + (a.x + a.y) * 0.013) % 2 === 1 ? Math.round(k) : 0;   // idle breathing
     c.drawImage(a.sheet, DIRS[a.dir] * 64, this.frameOf(a) * 64, 64, 64, x - ox, y - oy + bob, S, S);
   }

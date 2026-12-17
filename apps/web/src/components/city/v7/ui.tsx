@@ -174,13 +174,13 @@ export function BagModal({ entries, onClose, capacity }: { entries: BagEntry[]; 
 export interface Dest { id: string; scene: string; at: [number, number]; name: string; img: string }
 export const DESTS: Dest[] = [
   { id: "park", scene: "park", at: [560, 620], name: "Hollow Park Cart Station", img: "/city/v7/scenes/hollow_park_cart_station_v7.webp" },
-  { id: "plaza", scene: "city", at: [1536, 1010], name: "Town Hall Plaza", img: "/city/keyart_v6.jpg" },
-  { id: "farm", scene: "farm", at: [70, 400], name: "Sunfield Farm", img: "/city/v7/scenes/farm_exterior_v7.webp" },
+  { id: "plaza", scene: "city", at: [640, 590], name: "Town Hall Plaza", img: "/city/keyart_v6.jpg" },
+  { id: "farm", scene: "farm", at: [80, 345], name: "Sunfield Farm", img: "/city/v7/scenes/farm_exterior_v7.webp" },
   { id: "lake", scene: "dock", at: [1180, 620], name: "Crystal Lake Dock", img: "/city/v7/scenes/fishing_pond_v7.webp" },
   { id: "mine", scene: "minegate", at: [350, 640], name: "Crystal Mine Gate", img: "/city/v7/scenes/miners_guild_mine_gate_v7.webp" },
   { id: "arena", scene: "arena_ext", at: [640, 520], name: "Crystal Arena", img: "/city/v7/scenes/crystal_arena_ext_v7.webp" },
   { id: "exchange", scene: "exchange_ext", at: [640, 600], name: "Crystal Exchange", img: "/city/v7/scenes/crystal_exchange_ext_v7.webp" },
-  { id: "market", scene: "city", at: [304, 1712], name: "Market Street", img: "/city/v7/scenes/supermarket_v7.webp" },
+  { id: "market", scene: "market_row", at: [640, 545], name: "Market Street", img: "/city/v7/scenes/supermarket_v7.webp" },
 ];
 export function MapModal({ here, onGo, onClose, viaCart }: { here: string; onGo: (d: Dest) => void; onClose: () => void; viaCart: boolean }) {
   return (

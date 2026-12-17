@@ -594,7 +594,7 @@ function renderSupermarketInterior(
   ctx.textAlign = 'center';
   ctx.fillText('EXIT', 7 * TILE_SIZE, roomH - 7);
 
-  // Back wall decor: Shelves, Clock, STAFF Door, Ice Cream / Fiber Cooler Sign
+  // Back wall decor: Shelves, Clock, STAFF Door, Ice Cream / Rush Cooler Sign
   // Wall shelves
   ctx.fillStyle = '#78350f';
   ctx.fillRect(4 * TILE_SIZE, 10, 68, 36);
@@ -634,14 +634,14 @@ function renderSupermarketInterior(
   ctx.fillStyle = '#fde047';
   ctx.fillRect(9 * TILE_SIZE + 25, 38, 4, 4);
 
-  // Fiber Cold Cooler & Sign
+  // Rush Cold Cooler & Sign
   ctx.fillStyle = '#0284c7';
   ctx.fillRect(10.8 * TILE_SIZE, 10, 74, 24);
   ctx.fillStyle = '#e0f2fe';
   ctx.fillRect(10.8 * TILE_SIZE + 3, 13, 68, 18);
   ctx.fillStyle = '#0369a1';
   ctx.font = 'bold 7px monospace';
-  ctx.fillText('FIBER MART!', 10.8 * TILE_SIZE + 37, 25);
+  ctx.fillText('RUSH MART!', 10.8 * TILE_SIZE + 37, 25);
   ctx.fillStyle = '#38bdf8';
   ctx.fillRect(10.8 * TILE_SIZE, 38, 74, 26);
   ctx.fillStyle = '#bae6fd';
@@ -677,7 +677,7 @@ function renderSupermarketInterior(
   ctx.fillRect(5.8 * TILE_SIZE, 3 * TILE_SIZE - 4, 22, 16);
   ctx.fillStyle = '#fbbf24';
   ctx.font = 'bold 8px monospace';
-  ctx.fillText('GOLD UDT', 6.25 * TILE_SIZE, 3 * TILE_SIZE + 26);
+  ctx.fillText('Gems', 6.25 * TILE_SIZE, 3 * TILE_SIZE + 26);
 
   // Shopkeeper behind counter
   drawCharacter(ctx, {
@@ -780,7 +780,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, canvasW: number, canv
   const startTy = Math.max(0, Math.floor(cy / TILE_SIZE) - 2);
   const endTy = Math.min(MAP_HEIGHT - 1, Math.ceil((cy + viewH) / TILE_SIZE) + 2);
 
-  // 1. Base ground tiles (skip tree/building tiles — those render as Y-sorted Nano Banana sprites over ground!)
+  // 1. Base ground tiles (skip tree/building tiles - those render as Y-sorted Nano Banana sprites over ground!)
   for (let ty = startTy; ty <= endTy; ty++) {
     for (let tx = startTx; tx <= endTx; tx++) {
       const kind = tiles[ty][tx];
@@ -1078,7 +1078,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, canvasW: number, canv
   }
   ctx.globalAlpha = 1;
 
-  // 8. Floating damage / Fiber payout numbers
+  // 8. Floating damage / Rush payout numbers
   for (const ft of floatingTexts) {
     const age = now - ft.createdAt;
     const progress = Math.min(1, age / 1400);

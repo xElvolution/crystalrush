@@ -31,7 +31,7 @@ import {
   type ClientMessage,
   type Direction,
   type FarmPlot,
-  type FiberPaymentEvent,
+  type PaymentEvent,
   type FloatingFeedback,
   type ItemId,
   type PlayerState,
@@ -46,7 +46,7 @@ import {
 import { preloadSprites } from '@/lib/sprites';
 import { renderWorld, WORLD_SCALE, type InteractionPrompt, type Particle } from '@/lib/renderer';
 import { retroAudio } from '@/lib/sound';
-import { LiveFiberFeed } from './LiveFiberFeed';
+import { LivePaymentFeed } from './LivePaymentFeed';
 import { FishingMiniGame } from './FishingMiniGame';
 import { CityModals, type ActiveModal } from './CityModals';
 
@@ -92,8 +92,8 @@ export function GameClient() {
   const [connected, setConnected] = useState(false);
   const [self, setSelf] = useState<PlayerState | null>(null);
   const [remoteList, setRemoteList] = useState<RemotePlayerSnapshot[]>([]);
-  const [payments, setPayments] = useState<FiberPaymentEvent[]>([]);
-  const [fiberMode, setFiberMode] = useState<'live_fnn' | 'simulator'>('simulator');
+  const [payments, setPayments] = useState<PaymentEvent[]>([]);
+  const [ledgerMode, setLedgerMode] = useState<'live' | 'simulator'>('simulator');
   const [interior, setInterior] = useState<'none' | 'supermarket'>('none');
   const [feedOpen, setFeedOpen] = useState(false);
   const [objectivesOpen, setObjectivesOpen] = useState(true);
@@ -107,7 +107,7 @@ export function GameClient() {
     rewardText?: string;
   } | null>(null);
   const [toast, setToast] = useState<{ level: string; message: string } | null>(null);
-  const [latestPaymentFlash, setLatestPaymentFlash] = useState<FiberPaymentEvent | null>(null);
+  const [latestPaymentFlash, setLatestPaymentFlash] = useState<PaymentEvent | null>(null);
   const [muted, setMuted] = useState(false);
   const [clockTick, setClockTick] = useState(0);
 
@@ -169,7 +169,7 @@ export function GameClient() {
           farmPlotsRef.current = new Map(msg.snapshot.farmPlots.map((f) => [f.id, f]));
           sponsorCavesRef.current = msg.snapshot.sponsorCaves;
           setPayments(msg.snapshot.recentPayments);
-          setFiberMode(msg.snapshot.fiberMode);
+          setLedgerMode(msg.snapshot.ledgerMode);
           break;
         }
         case 'self_update': {
@@ -258,11 +258,11 @@ export function GameClient() {
           sponsorCavesRef.current = msg.caves;
           break;
         }
-        case 'fiber_payment': {
+        case 'payment': {
           setPayments((prev) => [msg.payment, ...prev].slice(0, 40));
           setLatestPaymentFlash(msg.payment);
           if (msg.payment.kind === 'hold_settle') {
-            retroAudio.playFiberSettleFanfare();
+            retroAudio.playSettleFanfare();
           } else if (msg.payment.kind === 'hold_lock') {
             retroAudio.playHoldLock();
           } else if (msg.payment.kind === 'hold_cancel') {
@@ -785,8 +785,8 @@ export function GameClient() {
   };
 
   const lockedHolds = self?.activeHolds.filter((h) => h.status === 'locked') || [];
-  const totalHoldRusd = lockedHolds.filter((h) => h.asset === 'RUSD').reduce((s, h) => s + h.amount, 0);
-  const totalHoldCkb = lockedHolds.filter((h) => h.asset === 'CKB').reduce((s, h) => s + h.amount, 0);
+  const totalHoldRush = lockedHolds.filter((h) => h.asset === 'RUSH').reduce((s, h) => s + h.amount, 0);
+  const totalHoldGems = lockedHolds.filter((h) => h.asset === 'GEMS').reduce((s, h) => s + h.amount, 0);
   const earliestExpiry = lockedHolds.length > 0 ? Math.min(...lockedHolds.map((h) => h.expiresAt)) : 0;
   const secsLeft = earliestExpiry > 0 ? Math.max(0, Math.ceil((earliestExpiry - Date.now()) / 1000)) : 0;
   void clockTick;
@@ -872,7 +872,7 @@ export function GameClient() {
         </div>
       </div>
 
-      {/* TOP-RIGHT: SPELLBORNE CURRENCY + FIBER WALLET + RIGHT ICON DOCK */}
+      {/* TOP-RIGHT: SPELLBORNE CURRENCY + RUSH WALLET + RIGHT ICON DOCK */}
       <div className="fixed top-3 right-3 z-30 flex flex-col items-end gap-2.5 pointer-events-auto">
         {self && (
           <div className="flex items-center gap-2">
@@ -880,7 +880,7 @@ export function GameClient() {
             <button
               onClick={() => setActiveModal('market')}
               className="sb-panel rounded-full px-3 py-1.5 flex items-center gap-1.5 hover:border-amber-500/60 transition"
-              title="GOLD UDT Channel Balance"
+              title="Gems Channel Balance"
             >
               <span className="w-4 h-4 rounded-full bg-amber-400 text-black text-[10px] font-black flex items-center justify-center">
                 G
@@ -888,17 +888,17 @@ export function GameClient() {
               <span className="text-xs font-mono font-bold text-amber-300">{self.channel.goldBalance}</span>
             </button>
 
-            {/* Fiber Wallet Pill (Opens Live Fiber Feed) */}
+            {/* Rush Wallet Pill (Opens Live Rush Feed) */}
             <button
               onClick={() => setFeedOpen((o) => !o)}
               className="sb-panel rounded-full px-3 py-1.5 flex items-center gap-2 hover:border-emerald-400/60 transition"
-              title="Toggle Live Fiber Feed [F]"
+              title="Toggle Live Rush Feed [F]"
             >
               <Wallet className="w-3.5 h-3.5 text-purple-400" />
               <span className="text-xs font-semibold text-emerald-400">
-                {self.channel.rusdBalance.toFixed(2)} RUSD
+                {self.channel.rushBalance.toFixed(2)} Rush Coins
               </span>
-              <span className="text-[10px] font-mono text-zinc-400">· Fiber Feed</span>
+              <span className="text-[10px] font-mono text-zinc-400">· Rush Feed</span>
             </button>
           </div>
         )}
@@ -908,7 +908,7 @@ export function GameClient() {
           <button
             onClick={() => setFeedOpen((o) => !o)}
             className="relative w-10 h-10 rounded-lg sb-btn-icon flex items-center justify-center text-emerald-400"
-            title="Live Fiber Feed [F]"
+            title="Live Rush Feed [F]"
           >
             <Zap className="w-4 h-4" />
             <span className="absolute -bottom-1 -right-1 px-1 rounded bg-zinc-900 border border-zinc-700 text-[9px] font-mono text-zinc-300">
@@ -951,7 +951,7 @@ export function GameClient() {
         </div>
       </div>
 
-      {/* COMPACT LIVE FIBER SETTLEMENT TICKER FLASH (When drawer is closed) */}
+      {/* COMPACT LIVE RUSH SETTLEMENT TICKER FLASH (When drawer is closed) */}
       {!feedOpen && latestPaymentFlash && (
         <button
           onClick={() => setFeedOpen(true)}
@@ -973,11 +973,11 @@ export function GameClient() {
             <Lock className="w-4 h-4 text-purple-300 shrink-0" />
             <div>
               <div className="text-[11px] font-bold tracking-wider uppercase text-purple-100">
-                HOLD LOCKED — RETURN TO CITY TO SETTLE
+                HOLD LOCKED - RETURN TO CITY TO SETTLE
               </div>
               <div className="text-[10px] font-mono text-purple-300">
-                {totalHoldRusd > 0 ? `${totalHoldRusd.toFixed(2)} RUSD ` : ''}
-                {totalHoldCkb > 0 ? `${totalHoldCkb} CKB ` : ''}· {secsLeft}s left
+                {totalHoldRush > 0 ? `${totalHoldRush.toFixed(2)} Rush Coins ` : ''}
+                {totalHoldGems > 0 ? `${totalHoldGems} Gems ` : ''}· {secsLeft}s left
               </div>
             </div>
             <button
@@ -1007,7 +1007,7 @@ export function GameClient() {
               <button
                 key={key}
                 onClick={() => sendMsg({ type: 'equip_tool', tool: key as ToolType })}
-                title={tool ? `${tool.name} (${tool.durability}/${tool.maxDurability})` : `${title} — Visit Briggs`}
+                title={tool ? `${tool.name} (${tool.durability}/${tool.maxDurability})` : `${title} - Visit Briggs`}
                 className={`relative w-9 h-9 rounded-lg flex items-center justify-center border transition ${
                   equipped
                     ? 'bg-zinc-900 border-amber-400 text-amber-300'
@@ -1032,7 +1032,7 @@ export function GameClient() {
           <button
             onClick={() => setActiveModal('p2p')}
             className="relative w-9 h-9 rounded-lg sb-btn-icon flex items-center justify-center text-cyan-300"
-            title={`P2P Fiber Transfer (${remoteList.length + 1} online)`}
+            title={`P2P Rush Transfer (${remoteList.length + 1} online)`}
           >
             <Send className="w-4 h-4" />
             <span className="absolute -bottom-1 -right-1 px-1 rounded bg-black border border-zinc-700 text-[8px] font-mono text-zinc-300">
@@ -1084,12 +1084,12 @@ export function GameClient() {
         </div>
       </div>
 
-      {/* SLIDE-OUT LIVE FIBER FEED DRAWER */}
-      <LiveFiberFeed
+      {/* SLIDE-OUT LIVE RUSH FEED DRAWER */}
+      <LivePaymentFeed
         open={feedOpen}
         onClose={() => setFeedOpen(false)}
         payments={payments}
-        fiberMode={fiberMode}
+        ledgerMode={ledgerMode}
         channelId={self?.channel.channelId}
       />
 
@@ -1161,7 +1161,7 @@ export function GameClient() {
           onBuyShopItem={(itemId) => sendMsg({ type: 'buy_shop_item', itemId })}
           onSellResource={(itemId: ItemId, qty: number) => sendMsg({ type: 'sell_resource', itemId, quantity: qty })}
           onSellAll={() => sendMsg({ type: 'sell_all_resources' })}
-          onUnlockBattlePass={() => sendMsg({ type: 'unlock_battle_pass' })}
+          onBuyBattlePass={() => sendMsg({ type: 'unlock_battle_pass' })}
           onBuySkin={(skinId: SkinId) => sendMsg({ type: 'buy_skin', skinId })}
           onSendP2PGold={(toPlayerId, amount, memo) => sendMsg({ type: 'p2p_send_gold', toPlayerId, amount, memo })}
           onUseBerry={() => sendMsg({ type: 'use_stamina_berry' })}

@@ -4,7 +4,7 @@ export type Direction = 'down' | 'up' | 'left' | 'right';
 
 export type ToolType = 'pickaxe' | 'rod' | 'rake';
 
-export type AssetType = 'GOLD' | 'RUSD' | 'CKB';
+export type AssetType = 'GEMS' | 'RUSH' | 'GEMS';
 
 export type SkinId = 'default' | 'azure_ranger' | 'ember_smith' | 'void_hunter' | 'golden_baron';
 
@@ -36,7 +36,7 @@ export interface HoldInvoiceLock {
   id: string;
   paymentHash: string;
   amount: number;
-  asset: 'RUSD' | 'CKB';
+  asset: 'RUSH' | 'GEMS';
   source: 'void_geode' | 'sponsored_crystal';
   sponsorCaveId?: string;
   sponsorName?: string;
@@ -48,10 +48,10 @@ export interface HoldInvoiceLock {
 export interface PlayerChannelInfo {
   channelId: string;
   peerId: string;
-  mode: 'live_fnn' | 'simulator';
+  mode: 'live' | 'simulator';
   goldBalance: number;
-  rusdBalance: number;
-  ckbBalance: number;
+  rushBalance: number;
+  bankGems: number;
   fundedAt: number;
 }
 
@@ -132,7 +132,7 @@ export interface FarmPlot {
   readyAt: number;
 }
 
-export interface FiberPaymentEvent {
+export interface PaymentEvent {
   id: string;
   timestamp: number;
   paymentHash: string;
@@ -157,7 +157,7 @@ export interface FiberPaymentEvent {
     | 'sponsor_refund';
   label: string;
   latencyMs: number;
-  mode: 'live_fnn' | 'simulator';
+  mode: 'live' | 'simulator';
 }
 
 export interface SponsorCave {
@@ -165,7 +165,7 @@ export interface SponsorCave {
   brandName: string;
   bannerMessage: string;
   accentColor: string;
-  asset: 'CKB' | 'RUSD';
+  asset: 'GEMS' | 'RUSH';
   totalBudget: number;
   remainingBudget: number;
   rewardPerCrystal: number;
@@ -207,7 +207,7 @@ export interface SkinCatalogItem {
   id: SkinId;
   name: string;
   description: string;
-  costRusd: number;
+  costRush: number;
   requiresBattlePass?: boolean;
   primaryColor: string;
   accentColor: string;
@@ -230,9 +230,9 @@ export interface WorldSnapshot {
   nodes: ResourceNode[];
   farmPlots: FarmPlot[];
   sponsorCaves: SponsorCave[];
-  recentPayments: FiberPaymentEvent[];
-  fiberMode: 'live_fnn' | 'simulator';
-  fnnNodeInfo?: {
+  recentPayments: PaymentEvent[];
+  ledgerMode: 'live' | 'simulator';
+  ledgerInfo?: {
     url: string;
     connected: boolean;
     nodeId?: string;
@@ -266,7 +266,7 @@ export type ServerMessage =
   | { type: 'self_update'; self: PlayerState }
   | { type: 'node_update'; node: ResourceNode }
   | { type: 'farm_update'; plot: FarmPlot }
-  | { type: 'fiber_payment'; payment: FiberPaymentEvent }
+  | { type: 'payment'; payment: PaymentEvent }
   | { type: 'sponsor_caves_update'; caves: SponsorCave[] }
   | { type: 'floating_text'; feedback: FloatingFeedback }
   | { type: 'toast'; level: 'info' | 'success' | 'warning' | 'error'; message: string }

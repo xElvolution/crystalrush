@@ -46,8 +46,9 @@
 .v7-dot { position: absolute; right: -3px; top: -3px; min-width: 14px; height: 14px; padding: 0 2px; background: #e5484d; border: 2px solid #090a0f; font-size: 6px; display: grid; place-items: center; color: #fff; }
 
 /* ---------- chat */
-.v7-chat { position: absolute; left: 12px; bottom: 12px; z-index: 24; width: min(420px, 46vw); transition: bottom 0.12s ease-out; }
-.v7-chat.joy { left: 50%; transform: translateX(-50%); width: min(340px, 40vw); }
+/* compact bottom-left message bar, same width as the location box, so bottom-centre exits stay clear for tap-to-move */
+.v7-chat { position: absolute; left: 12px; bottom: 12px; z-index: 24; width: 270px; max-width: calc(100vw - 24px); box-sizing: border-box; transition: bottom 0.12s ease-out; }
+.v7-chat.joy { left: max(14px, env(safe-area-inset-left)); bottom: 146px; transform: none; width: 270px; }
 .v7-chat-log { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; pointer-events: none; }
 .v7-chat-log div { align-self: flex-start; max-width: 100%; font-size: 7px; line-height: 1.6; padding: 4px 8px; background: rgba(9, 10, 15, 0.72); border: 1px solid #3a4154; color: #f4f1e6; word-break: break-word; }
 .v7-chat-log b { color: #f4c84b; font-weight: normal; margin-right: 6px; }
@@ -256,7 +257,7 @@
   .v7-obj { width: 200px; padding: 5px 7px 6px; } .v7-obj li { font-size: 6px; margin: 4px 0; } .v7-obj-h { font-size: 6px; padding-bottom: 4px; }
   .v7-tr { right: 62px; top: 8px; gap: 5px; } .v7-cur { height: 32px; padding: 0 7px; font-size: 8px; gap: 5px; } .v7-cur .v7-ic { width: 18px; height: 18px; } .v7-cur small { display: none; }
   .v7-stack { right: 5px; top: 6px; width: 52px; gap: 3px; } .v7-ib { width: 50px; height: 34px; gap: 1px; } .v7-ib .v7-ic { width: 20px; height: 20px; } .v7-ib span { font-size: 5px; }
-  .v7-chat { bottom: 8px; left: 8px; } .v7-chat-bar { height: 38px; } .v7-chat-bar input { height: 26px; }
+  .v7-chat { bottom: 8px; left: 8px; width: 195px; } .v7-chat.joy { bottom: 132px; width: 195px; } .v7-chat-bar { height: 38px; } .v7-chat-bar input { height: 26px; }
   .v7-bag { width: calc(100vw - 80px); height: calc(100vh - 16px); padding: 8px; } .v7-in { padding: 6px 8px 8px; }
   .v7-bag-h { padding-bottom: 5px; } .v7-emb { width: 32px; height: 32px; } .v7-bag-h h2 { font-size: 10px; } .v7-tabs { margin-top: 6px; } .v7-tab { padding: 5px 8px; font-size: 6px; }
   .v7-bag-b { margin-top: 6px; gap: 8px; } .v7-slot { min-height: 44px; } .v7-grid { gap: 6px; } .v7-right { width: 190px; padding: 6px; } .v7-disp { width: 76px; height: 70px; } .v7-disp .v7-ic { width: 50px; height: 50px; }
@@ -275,4 +276,5 @@
 }
 
 .v7-chat-up .v7-chat { bottom: 96px; }
+.v7-chat-log div { overflow-wrap: anywhere; }
 @media (max-height: 520px) { .v7-chat-up .v7-chat { bottom: 62px; } }

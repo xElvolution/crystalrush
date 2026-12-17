@@ -7,7 +7,7 @@ export interface SocketLike {
   on(event: 'close', listener: () => void): void;
 }
 import {
-  BATTLE_PASS_COST_RUSD,
+  BATTLE_PASS_COST_RUSH,
   CITY_SPAWN_TILE,
   createInitialFarmPlots,
   createInitialResourceNodes,
@@ -20,10 +20,10 @@ import {
   STARTER_TOOL_DURABILITY,
   SUPERMARKET_CATALOG,
   TILE_SIZE,
-  VOID_GEODE_REWARD_RUSD,
+  VOID_GEODE_REWARD_RUSH,
   type ClientMessage,
   type FarmPlot,
-  type FiberPaymentEvent,
+  type PaymentEvent,
   type HoldInvoiceLock,
   type ItemId,
   type PlayerState,
@@ -34,7 +34,7 @@ import {
   type SponsorCave,
   type ToolType,
 } from '@crystalrush/shared';
-import { FiberClient } from './fiberClient.js';
+import { LedgerClient } from './ledgerClient.js';
 
 interface ConnectedPlayer {
   state: PlayerState;
@@ -48,7 +48,7 @@ interface SponsorCaveInternal {
   uniqueMinerIds: Set<string>;
 }
 
-const ADJECTIVES = ['Swift', 'Amber', 'Pixel', 'Crystal', 'Fiber', 'Cobalt', 'Sunny', 'Mossy'];
+const ADJECTIVES = ['Swift', 'Amber', 'Pixel', 'Crystal', 'Rush', 'Cobalt', 'Sunny', 'Mossy'];
 const NOUNS = ['Miner', 'Ranger', 'Fox', 'Spark', 'Scout', 'Fisher', 'Knight', 'Tiller'];
 
 export class WorldEngine {
@@ -56,10 +56,10 @@ export class WorldEngine {
   private nodes = new Map<string, ResourceNode>();
   private farmPlots = new Map<string, FarmPlot>();
   private sponsorCaves = new Map<string, SponsorCaveInternal>();
-  private recentPayments: FiberPaymentEvent[] = [];
+  private recentPayments: PaymentEvent[] = [];
   private tickTimer?: NodeJS.Timeout;
 
-  constructor(public readonly fiber: FiberClient) {
+  constructor(public readonly ledger: LedgerClient) {
     for (const node of createInitialResourceNodes()) {
       this.nodes.set(node.id, node);
     }
@@ -73,10 +73,10 @@ export class WorldEngine {
 
   private async seedInitialSponsorCave() {
     await this.createSponsorCave({
-      brandName: 'Nervos Fiber Guild',
-      bannerMessage: 'MINE INSTANT RUSD CRYSTALS',
+      brandName: 'Crystal Hollow Guild',
+      bannerMessage: 'MINE INSTANT Rush Coins CRYSTALS',
       accentColor: '#10b981',
-      asset: 'RUSD',
+      asset: 'RUSH',
       totalBudget: 25,
       rewardPerCrystal: 0.35,
       durationMinutes: 180,
@@ -158,12 +158,12 @@ export class WorldEngine {
     }
   }
 
-  private recordPayment(payment: FiberPaymentEvent) {
+  private recordPayment(payment: PaymentEvent) {
     this.recentPayments.unshift(payment);
     if (this.recentPayments.length > 40) {
       this.recentPayments.length = 40;
     }
-    this.broadcast({ type: 'fiber_payment', payment });
+    this.broadcast({ type: 'payment', payment });
   }
 
   private toRemoteSnapshot(p: PlayerState): RemotePlayerSnapshot {
@@ -186,7 +186,7 @@ export class WorldEngine {
     return Array.from(this.sponsorCaves.values()).map((e) => e.cave);
   }
 
-  getRecentPayments(): FiberPaymentEvent[] {
+  getRecentPayments(): PaymentEvent[] {
     return this.recentPayments;
   }
 
@@ -198,7 +198,7 @@ export class WorldEngine {
     brandName: string;
     bannerMessage: string;
     accentColor: string;
-    asset: 'CKB' | 'RUSD';
+    asset: 'GEMS' | 'RUSH';
     totalBudget: number;
     rewardPerCrystal?: number;
     durationMinutes?: number;
@@ -221,7 +221,7 @@ export class WorldEngine {
     const channelId = '0x' + crypto.randomBytes(16).toString('hex');
     const durationMs = Math.max(5, input.durationMinutes || 60) * 60_000;
     const rewardPerCrystal =
-      input.rewardPerCrystal ?? (input.asset === 'CKB' ? 10 : 0.35);
+      input.rewardPerCrystal ?? (input.asset === 'GEMS' ? 10 : 0.35);
 
     const cave: SponsorCave = {
       id: caveId,
@@ -274,7 +274,7 @@ export class WorldEngine {
       this.broadcast({ type: 'node_update', node });
     }
 
-    const payment = await this.fiber.executeInstantPayment({
+    const payment = await this.ledger.executeInstantPayment({
       from: cave.brandName,
       to: `Sponsor Pool (${caveId})`,
       amount: cave.totalBudget,
@@ -299,7 +299,7 @@ export class WorldEngine {
     cave.status = 'refunded';
 
     if (refundAmount > 0) {
-      const payment = await this.fiber.executeInstantPayment({
+      const payment = await this.ledger.executeInstantPayment({
         from: `Sponsor Pool (${caveId})`,
         to: cave.brandName,
         amount: refundAmount,
@@ -317,7 +317,7 @@ export class WorldEngine {
     const playerId = crypto.randomUUID();
     const randomName = `${ADJECTIVES[Math.floor(Math.random() * ADJECTIVES.length)]}${NOUNS[Math.floor(Math.random() * NOUNS.length)]}${Math.floor(10 + Math.random() * 89)}`;
 
-    const { channel, event } = await this.fiber.provisionVisitorChannel(playerId, randomName);
+    const { channel, event } = await this.ledger.provisionVisitorChannel(playerId, randomName);
 
     const spawnX = (CITY_SPAWN_TILE.tx + (Math.random() * 2 - 1)) * TILE_SIZE;
     const spawnY = (CITY_SPAWN_TILE.ty + (Math.random() * 2 - 1)) * TILE_SIZE;
@@ -370,8 +370,8 @@ export class WorldEngine {
         farmPlots: Array.from(this.farmPlots.values()),
         sponsorCaves: this.getSponsorCaves(),
         recentPayments: this.recentPayments,
-        fiberMode: this.fiber.mode,
-        fnnNodeInfo: this.fiber.getNodeSummary(),
+        ledgerMode: this.ledger.mode,
+        ledgerInfo: this.ledger.getNodeSummary(),
       },
     });
 
@@ -458,7 +458,7 @@ export class WorldEngine {
 
     for (const hold of locked) {
       hold.status = 'settled';
-      const event = await this.fiber.settleHoldInvoice({
+      const event = await this.ledger.settleHoldInvoice({
         paymentHash: hold.paymentHash,
         playerName: conn.state.name,
         amount: hold.amount,
@@ -470,10 +470,10 @@ export class WorldEngine {
       });
       this.recordPayment(event);
 
-      if (hold.asset === 'RUSD') {
-        conn.state.channel.rusdBalance = Number((conn.state.channel.rusdBalance + hold.amount).toFixed(4));
+      if (hold.asset === 'RUSH') {
+        conn.state.channel.rushBalance = Number((conn.state.channel.rushBalance + hold.amount).toFixed(4));
       } else {
-        conn.state.channel.ckbBalance = Number((conn.state.channel.ckbBalance + hold.amount).toFixed(4));
+        conn.state.channel.bankGems = Number((conn.state.channel.bankGems + hold.amount).toFixed(4));
       }
 
       this.broadcast({
@@ -492,7 +492,7 @@ export class WorldEngine {
     this.send(conn.socket, {
       type: 'toast',
       level: 'success',
-      message: `City Gate reached! ${locked.length} Fiber Hold Invoice(s) settled instantly.`,
+      message: `City Gate reached! ${locked.length} geode hold(s) settled instantly.`,
     });
     this.send(conn.socket, { type: 'self_update', self: conn.state });
   }
@@ -513,7 +513,7 @@ export class WorldEngine {
       }
     }
 
-    const event = await this.fiber.cancelHoldInvoice({
+    const event = await this.ledger.cancelHoldInvoice({
       paymentHash: hold.paymentHash,
       playerName: conn.state.name,
       amount: hold.amount,
@@ -526,7 +526,7 @@ export class WorldEngine {
     this.send(conn.socket, {
       type: 'toast',
       level: 'warning',
-      message: `Hold Invoice cancelled (${reason}) — ${hold.amount} ${hold.asset} returned to vault.`,
+      message: `Hold Invoice cancelled (${reason}) - ${hold.amount} ${hold.asset} returned to vault.`,
     });
     this.send(conn.socket, { type: 'self_update', self: conn.state });
   }
@@ -558,7 +558,7 @@ export class WorldEngine {
         // Track Sponsor Cave dwell time
         this.updateSponsorCaveDwell(conn, newZone === 'mine' ? this.findNearbySponsorCave(tx, ty) : undefined);
 
-        // Settle Fiber Hold Invoices the moment the player walks across the City Gate threshold!
+        // Settle geode holds the moment the player walks across the City Gate threshold!
         if (newZone === 'city' && prevZone !== 'city' && p.activeHolds.some((h) => h.status === 'locked')) {
           await this.settleAllLockedHolds(conn);
         }
@@ -636,25 +636,25 @@ export class WorldEngine {
 
       case 'unlock_battle_pass': {
         if (p.battlePassUnlocked) return;
-        if (p.channel.rusdBalance < BATTLE_PASS_COST_RUSD) {
+        if (p.channel.rushBalance < BATTLE_PASS_COST_RUSH) {
           this.send(conn.socket, {
             type: 'toast',
             level: 'error',
-            message: `Need ${BATTLE_PASS_COST_RUSD} RUSD to unlock Season Battle Pass.`,
+            message: `Need ${BATTLE_PASS_COST_RUSH} Rush Coins to unlock Season Battle Pass.`,
           });
           return;
         }
-        p.channel.rusdBalance = Number((p.channel.rusdBalance - BATTLE_PASS_COST_RUSD).toFixed(4));
+        p.channel.rushBalance = Number((p.channel.rushBalance - BATTLE_PASS_COST_RUSH).toFixed(4));
         p.battlePassUnlocked = true;
         // Upgrade equipped tools with glowing aura!
         for (const t of Object.values(p.tools)) {
           if (t) t.glowing = true;
         }
-        const payment = await this.fiber.executeInstantPayment({
+        const payment = await this.ledger.executeInstantPayment({
           from: p.name,
           to: 'CrystalRush Battle Pass',
-          amount: BATTLE_PASS_COST_RUSD,
-          asset: 'RUSD',
+          amount: BATTLE_PASS_COST_RUSH,
+          asset: 'RUSH',
           kind: 'battle_pass',
           label: 'Unlocked Season 1 Battle Pass + Glowing Tools',
         });
@@ -684,22 +684,22 @@ export class WorldEngine {
           });
           return;
         }
-        if (p.channel.rusdBalance < skin.costRusd) {
+        if (p.channel.rushBalance < skin.costRush) {
           this.send(conn.socket, {
             type: 'toast',
             level: 'error',
-            message: `Need ${skin.costRusd} RUSD in your Fiber channel.`,
+            message: `Need ${skin.costRush} Rush Coins in your Rush wallet.`,
           });
           return;
         }
-        p.channel.rusdBalance = Number((p.channel.rusdBalance - skin.costRusd).toFixed(4));
+        p.channel.rushBalance = Number((p.channel.rushBalance - skin.costRush).toFixed(4));
         conn.unlockedSkins.add(skin.id);
         p.skin = skin.id;
-        const payment = await this.fiber.executeInstantPayment({
+        const payment = await this.ledger.executeInstantPayment({
           from: p.name,
           to: 'City Tailor Booth',
-          amount: skin.costRusd,
-          asset: 'RUSD',
+          amount: skin.costRush,
+          asset: 'RUSH',
           kind: 'skin_unlock',
           label: `Unlocked 16-bit skin: ${skin.name}`,
         });
@@ -729,11 +729,11 @@ export class WorldEngine {
         }
         p.channel.goldBalance -= amount;
         target.state.channel.goldBalance += amount;
-        const payment = await this.fiber.executeInstantPayment({
+        const payment = await this.ledger.executeInstantPayment({
           from: p.name,
           to: target.state.name,
           amount,
-          asset: 'GOLD',
+          asset: 'GEMS',
           kind: 'p2p_trade',
           label: msg.memo ? `P2P GOLD: ${msg.memo}` : `P2P GOLD transfer to ${target.state.name}`,
         });
@@ -743,7 +743,7 @@ export class WorldEngine {
         this.send(target.socket, {
           type: 'toast',
           level: 'success',
-          message: `Received +${amount} GOLD from ${p.name} via instant Fiber P2P!`,
+          message: `Received +${amount} GOLD from ${p.name} via instant P2P transfer!`,
         });
         return;
       }
@@ -777,7 +777,7 @@ export class WorldEngine {
           type: 'quest_dialog',
           npcName: 'Mayor Kai',
           title: 'Quest: Town Rookie',
-          body: 'Welcome to CrystalRush! Your Nervos Fiber channel is already funded and live. Walk over to Quartermaster Briggs on the right side of the plaza to claim your starter Pickaxe, Fishing Rod, Farming Rake, and 50 GOLD!',
+          body: 'Welcome to CrystalRush! Your Rush wallet is already funded and live. Walk over to Quartermaster Briggs on the right side of the plaza to claim your starter Pickaxe, Fishing Rod, Farming Rake, and 50 GOLD!',
           rewardText: 'Next: Speak with Quartermaster Briggs',
         });
       } else if (p.questStage === 'talk_quartermaster') {
@@ -792,7 +792,7 @@ export class WorldEngine {
           type: 'quest_dialog',
           npcName: 'Mayor Kai',
           title: 'Explore All 4 Zones!',
-          body: 'Head East to the Crystal Mine for Copper, Quartz, and Volatile Void Geodes (walk back across the City Gate to settle your Fiber Hold Invoice!), West to the River Lake to fish, or South to the Farm Patch!',
+          body: 'Head East to the Crystal Mine for Copper, Quartz, and Volatile Void Geodes (walk back across the City Gate to settle your geode hold!), West to the River Lake to fish, or South to the Farm Patch!',
         });
       }
       return;
@@ -829,11 +829,11 @@ export class WorldEngine {
         };
         p.channel.goldBalance += STARTER_GOLD_REWARD;
 
-        const payment = await this.fiber.executeInstantPayment({
+        const payment = await this.ledger.executeInstantPayment({
           from: 'City Treasury',
           to: p.name,
           amount: STARTER_GOLD_REWARD,
-          asset: 'GOLD',
+          asset: 'GEMS',
           kind: 'quest_reward',
           label: 'Starter Quest "Town Rookie" reward',
         });
@@ -855,8 +855,8 @@ export class WorldEngine {
           type: 'quest_dialog',
           npcName: 'Quartermaster Briggs',
           title: 'Starter Gear Equipped!',
-          body: 'Here is your Rusty Pickaxe, Bamboo Fishing Rod, and Wooden Rake (15/15 durability each), plus 50 GOLD streamed straight to your Fiber channel! Watch your durability — when a tool hits 0, visit the City Supermarket.',
-          rewardText: '+50 GOLD UDT + 3 Starter Tools',
+          body: 'Here is your Rusty Pickaxe, Bamboo Fishing Rod, and Wooden Rake (15/15 durability each), plus 50 GOLD streamed straight to your Rush wallet! Watch your durability - when a tool hits 0, visit the City Supermarket.',
+          rewardText: '+50 Gems + 3 Starter Tools',
         });
       } else {
         this.send(conn.socket, {
@@ -969,19 +969,19 @@ export class WorldEngine {
           },
         });
       } else if (targetNode.kind === 'void_geode') {
-        const { paymentHash, event } = await this.fiber.createHoldInvoice({
+        const { paymentHash, event } = await this.ledger.createHoldInvoice({
           playerName: p.name,
-          amount: VOID_GEODE_REWARD_RUSD,
-          asset: 'RUSD',
-          label: 'Volatile Void Geode — Hold Invoice Locked',
+          amount: VOID_GEODE_REWARD_RUSH,
+          asset: 'RUSH',
+          label: 'Volatile Void Geode - Hold Invoice Locked',
         });
         this.recordPayment(event);
 
         const hold: HoldInvoiceLock = {
           id: crypto.randomUUID(),
           paymentHash,
-          amount: VOID_GEODE_REWARD_RUSD,
-          asset: 'RUSD',
+          amount: VOID_GEODE_REWARD_RUSH,
+          asset: 'RUSH',
           source: 'void_geode',
           createdAt: Date.now(),
           expiresAt: Date.now() + HOLD_INVOICE_TTL_MS,
@@ -995,14 +995,14 @@ export class WorldEngine {
             id: crypto.randomUUID(),
             x: targetNode.tx * TILE_SIZE + 16,
             y: targetNode.ty * TILE_SIZE - 20,
-            text: `🔒 ${VOID_GEODE_REWARD_RUSD} RUSD HOLD LOCKED`,
+            text: `🔒 ${VOID_GEODE_REWARD_RUSH} Rush Coins HOLD LOCKED`,
             color: '#c084fc',
           },
         });
         this.send(conn.socket, {
           type: 'toast',
           level: 'info',
-          message: `Volatile Void Geode extracted! Walk back across the City Gate to settle +${VOID_GEODE_REWARD_RUSD} RUSD.`,
+          message: `Volatile Void Geode extracted! Walk back across the City Gate to settle +${VOID_GEODE_REWARD_RUSH} Rush Coins.`,
         });
       } else if (targetNode.kind === 'sponsored_crystal' && targetNode.sponsorCaveId) {
         const entry = this.sponsorCaves.get(targetNode.sponsorCaveId);
@@ -1012,11 +1012,11 @@ export class WorldEngine {
           entry.cave.metrics.crystalsMined += 1;
           entry.cave.metrics.totalDistributed = Number((entry.cave.metrics.totalDistributed + reward).toFixed(4));
 
-          const { paymentHash, event } = await this.fiber.createHoldInvoice({
+          const { paymentHash, event } = await this.ledger.createHoldInvoice({
             playerName: p.name,
             amount: reward,
             asset: entry.cave.asset,
-            label: `${entry.cave.brandName} Crystal — Hold Invoice Locked`,
+            label: `${entry.cave.brandName} Crystal - Hold Invoice Locked`,
           });
           this.recordPayment(event);
 
@@ -1054,7 +1054,7 @@ export class WorldEngine {
           this.send(conn.socket, {
             type: 'toast',
             level: 'info',
-            message: 'Sponsor pool depleted — received +1 Quartz Crystal instead.',
+            message: 'Sponsor pool depleted - received +1 Quartz Crystal instead.',
           });
         }
       }
@@ -1143,11 +1143,11 @@ export class WorldEngine {
         // Micro-GOLD instant seed purchase right on the farm if out of seeds!
         if (p.channel.goldBalance >= 3) {
           p.channel.goldBalance -= 3;
-          const payment = await this.fiber.executeInstantPayment({
+          const payment = await this.ledger.executeInstantPayment({
             from: p.name,
             to: 'Farm Seed Dispenser',
             amount: 3,
-            asset: 'GOLD',
+            asset: 'GEMS',
             kind: 'supermarket_buy',
             label: 'Instant micro-GOLD seed purchase',
           });
@@ -1198,7 +1198,7 @@ export class WorldEngine {
       this.send(conn.socket, {
         type: 'toast',
         level: 'info',
-        message: `Crop is growing — ready to harvest in ~${secs}s!`,
+        message: `Crop is growing - ready to harvest in ~${secs}s!`,
       });
       return;
     }
@@ -1252,11 +1252,11 @@ export class WorldEngine {
       p.inventory.stamina_berry += 3;
     }
 
-    const payment = await this.fiber.executeInstantPayment({
+    const payment = await this.ledger.executeInstantPayment({
       from: p.name,
       to: 'City Supermarket',
       amount: item.costGold,
-      asset: 'GOLD',
+      asset: 'GEMS',
       kind: item.category === 'repair' ? 'tool_repair' : 'supermarket_buy',
       label: `Supermarket: ${item.name}`,
     });
@@ -1272,7 +1272,7 @@ export class WorldEngine {
         color: '#f87171',
       },
     });
-    this.send(conn.socket, { type: 'toast', level: 'success', message: `Purchased ${item.name} via instant Fiber GOLD!` });
+    this.send(conn.socket, { type: 'toast', level: 'success', message: `Purchased ${item.name} via instant Gems!` });
     this.send(conn.socket, { type: 'self_update', self: p });
   }
 
@@ -1287,11 +1287,11 @@ export class WorldEngine {
     p.inventory[itemId] -= qty;
     p.channel.goldBalance += payout;
 
-    const payment = await this.fiber.executeInstantPayment({
+    const payment = await this.ledger.executeInstantPayment({
       from: 'City Market Stall',
       to: p.name,
       amount: payout,
-      asset: 'GOLD',
+      asset: 'GEMS',
       kind: 'market_sell',
       label: `Sold ${qty}x ${meta.name}`,
     });
@@ -1337,11 +1337,11 @@ export class WorldEngine {
     }
 
     p.channel.goldBalance += totalPayout;
-    const payment = await this.fiber.executeInstantPayment({
+    const payment = await this.ledger.executeInstantPayment({
       from: 'City Market Stall',
       to: p.name,
       amount: totalPayout,
-      asset: 'GOLD',
+      asset: 'GEMS',
       kind: 'market_sell',
       label: `Sold ${totalItems} harvested resources`,
     });

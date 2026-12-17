@@ -46,7 +46,7 @@ export const sfx = {
   dig() { noise(0.1, 0.05, 400); tone(140, 0.08, "triangle", 0.05); },
   coin() { if (!muted) retroAudio.playCoinChime(); },
   error() { if (!muted) retroAudio.playErrorBuzz(); },
-  fanfare() { if (!muted) retroAudio.playFiberSettleFanfare(); },
+  fanfare() { if (!muted) retroAudio.playSettleFanfare(); },
   plant() { tone(520, 0.05, "square", 0.04); tone(780, 0.07, "triangle", 0.05, 0.05); noise(0.05, 0.02, 900); },
   water() { noise(0.25, 0.03, 2600); tone(1200, 0.05, "sine", 0.03, 0.05, 1600); tone(1500, 0.05, "sine", 0.03, 0.14, 1900); },
   gem() { tone(1046, 0.06, "square", 0.05); tone(1568, 0.1, "triangle", 0.06, 0.06); tone(2093, 0.14, "triangle", 0.05, 0.12); },

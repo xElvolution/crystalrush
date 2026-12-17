@@ -23,7 +23,7 @@ const SCENES = ["city", "home"];
 const LAZY_SCENES = ["townhall", "market", "toolshop", "park", "farm", "dock", "minegate", "mine", "arena_ext", "exchange_ext", "arena", "exchange", "guild", "barn", "farmhouse", "th_mayor", "th_council", "th_records", "cottage", "villa", "manor"];
 const HOUSE_INTERIORS = ["home", "cottage", "villa", "manor"];
 type HouseInteract = Interact & { house?: string; back?: boolean };
-const PLAZA: [number, number] = [1536, 1010];
+const PLAZA: [number, number] = [640, 590];
 const PROFILE_KEY = "crystalrush.profile.v1", SAVE_KEY = "crystalrush.save.v1";
 
 type Bag = Partial<Record<ItemId, number>>;
@@ -306,7 +306,7 @@ export default function CityGame() {
     if (it.kind === "deed") {
       const hp = it as HouseInteract;
       const id = hp.house ?? String(it.id).replace("deed_", "");
-      if (id === "starter") { onInteractRef.current({ ...it, kind: "door", to: "home", at: [224, 300], face: "up" }); return; }
+      if (id === "starter") { onInteractRef.current({ ...it, kind: "door", to: "home", at: [655, 640], face: "up" }); return; }
       openDeedRef.current(id, hp);
       return;
     }
@@ -318,7 +318,7 @@ export default function CityGame() {
       return;
     }
     if (it.kind === "door" || it.kind === "travel") {
-      if (it.to && HOUSE_INTERIORS.includes(it.to) && e.scene.id === "city") houseReturn.current = { scene: "city", x: e.player.x, y: e.player.y };
+      if (it.to && HOUSE_INTERIORS.includes(it.to) && !HOUSE_INTERIORS.includes(e.scene.id)) houseReturn.current = { scene: e.scene.id, x: e.player.x, y: e.player.y };
       void travel(it.to ?? "city", it.at ?? null, it.face); return;
     }
     if (it.kind === "talk") { openTalk(it.npc ?? "zara"); return; }
@@ -544,24 +544,24 @@ export default function CityGame() {
     const qs = new URLSearchParams(window.location.search);
     const cine = intro || qs.get("entry") === "1" || (entryRef.current && qs.get("autostart") !== "1");
     entryRef.current = false;
-    await e.loadScene("city", cine ? [PLAZA[0], PLAZA[1] + 230] : PLAZA, "up");
+    await e.loadScene("city", cine ? [PLAZA[0], PLAZA[1] + 70] : PLAZA, "up");
     setLeaving(true); setPhase("playing");
     window.setTimeout(() => setLeaving(false), 700);
     setZoneMusic("town");
     if (cine) {
-      e.walkPath([[PLAZA[0], PLAZA[1] + 90], [PLAZA[0], PLAZA[1]]], 0.9);
+      e.walkPath([[PLAZA[0], PLAZA[1] + 35], [PLAZA[0], PLAZA[1]]], 0.9);
       setWelcome(true);
       window.setTimeout(() => setWelcome(false), 3600);
     }
     if (intro) {
       const wait = cine ? 3400 : 900;
-      const mayor: Actor = { name: "Mayor Hollis", sheet: e.folkSheets.mayor, x: PLAZA[0] + 36, y: PLAZA[1] - 56, dir: "down", moving: false, anim: 0, path: [], routeIdx: 0, idle: 99, idleFor: 99, id: "mayor_intro" };
+      const mayor: Actor = { name: "Mayor Hollis", sheet: e.folkSheets.mayor, x: PLAZA[0] + 60, y: PLAZA[1] - 8, dir: "down", moving: false, anim: 0, path: [], routeIdx: 0, idle: 99, idleFor: 99, id: "mayor_intro" };
       e.npcs.push(mayor); e.player.dir = "up";
       window.setTimeout(() => {
-        e.focusOn(PLAZA[0] + 18, PLAZA[1] - 60);
+        e.focusOn(PLAZA[0] + 30, PLAZA[1] - 20);
         const por = portraitOf("mayor");
         setDlg({ id: "intro", build: () => ({ key: "intro", name: "Mayor Hollis", title: "Mayor of Crystal Hollow", portrait: por, pages: LINES.intro.map(fill),
-          onDone: () => { mayor.path = e.findPath(mayor.x, mayor.y, PLAZA[0], 920); window.setTimeout(() => { e.npcs = e.npcs.filter((n) => n !== mayor); }, 2600); } }) });
+          onDone: () => { mayor.path = e.findPath(mayor.x, mayor.y, 300, 640); window.setTimeout(() => { e.npcs = e.npcs.filter((n) => n !== mayor); }, 2600); } }) });
       }, wait);
     } else say("Welcome back, " + p.name);
   }, [portraitOf, fill, say]);

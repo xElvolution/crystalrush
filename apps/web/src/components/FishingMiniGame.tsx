@@ -72,7 +72,7 @@ export function FishingMiniGame({ rodTier, onComplete, onCancel }: Props) {
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2 text-cyan-300 font-bold">
             <Fish className="w-5 h-5" />
-            <span>River Lake — Timed Bobber Catch</span>
+            <span>River Lake - Timed Bobber Catch</span>
           </div>
           <button onClick={onCancel} className="text-slate-400 hover:text-white">
             <X className="w-4 h-4" />
