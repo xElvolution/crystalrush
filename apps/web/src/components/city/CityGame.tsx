@@ -12,6 +12,7 @@ import { sfx } from "./sfx";
 import "./city.css";
 import { COMMUNITIES, HOUSE_DEEDS, DEED_NFT_STATUS } from "./community";
 import { startMusic } from "./sfx";
+import { Joystick, ActionButton, MoveToggle, MOVE_MODE_KEY, type MoveMode } from "./TouchControls";
 
 const SCENES = ["city", "townhall", "market", "toolshop", "home", "arena", "dock", "mine", "farm", "cottage", "villa", "manor"];
 const HOUSE_INTERIORS = ["home", "cottage", "villa", "manor"];
@@ -79,6 +80,20 @@ export default function CityGame() {
   const nodes = useRef<Record<string, { hp: number; max: number; ore: string; respawn: number }>>({});
   const portraits = useRef<Record<string, string>>({});
   const biteTimer = useRef<number>(0);
+  const [moveMode, setMoveMode] = useState<MoveMode>("tap");
+  const chooseMove = useCallback((m: MoveMode) => {
+    setMoveMode(m); engineRef.current?.setStick(0, 0);
+    try { localStorage.setItem(MOVE_MODE_KEY, m); } catch { /* storage blocked */ }
+  }, []);
+  // saved choice wins; otherwise touch / phone screens start on the joystick, desktop on tap-to-move
+  useEffect(() => {
+    let saved: string | null = null;
+    try { saved = localStorage.getItem(MOVE_MODE_KEY); } catch { /* ignore */ }
+    if (saved === "joystick" || saved === "tap") { setMoveMode(saved); return; }
+    const touch = window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0 || window.innerWidth <= 960;
+    setMoveMode(touch ? "joystick" : "tap");
+  }, []);
+  const joy = moveMode === "joystick";
 
   // ------------------------------------------------------------------ persistence
   useEffect(() => {
@@ -424,7 +439,7 @@ export default function CityGame() {
     return () => { alive = false; eng.stop(); window.removeEventListener("resize", fit); window.removeEventListener("orientationchange", fit); };
   }, []);
 
-  useEffect(() => { const e = engineRef.current; if (e) { e.paused = !!dlg || phase !== "playing" || bagOpen || board !== null || storeOpen || menuOpen || portraitTouch || !!fishing || busy; if (e.paused) e.keys.clear(); } }, [dlg, phase, bagOpen, storeOpen, menuOpen, portraitTouch, fishing, busy, board]);
+  useEffect(() => { const e = engineRef.current; if (e) { e.paused = !!dlg || phase !== "playing" || bagOpen || board !== null || storeOpen || menuOpen || portraitTouch || !!fishing || busy; if (e.paused) { e.keys.clear(); e.setStick(0, 0); } } }, [dlg, phase, bagOpen, storeOpen, menuOpen, portraitTouch, fishing, busy, board]);
   useEffect(() => { if (dlg && !engineRef.current?.focus) { /* focus set by talkTo */ } }, [dlg]);
 
   // prompt pill position (React draws it so it can be tapped on touch screens)
@@ -535,9 +550,9 @@ export default function CityGame() {
   const promptLabel = hud.prompt?.prompt ?? "";
 
   return (
-    <div className="cr-root fixed inset-0 overflow-hidden bg-[#1c1830] text-white">
+    <div className="cr-root fixed inset-0 overflow-hidden bg-[#1c1830] text-white" data-move={moveMode}>
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none select-none"
-        onPointerDown={(ev) => { if (fishing?.stage === "bite") { hook(); return; } if (phase !== "playing" || dlg || fishing) return; const r = (ev.target as HTMLCanvasElement).getBoundingClientRect(); engineRef.current?.click(ev.clientX - r.left, ev.clientY - r.top); }} />
+        onPointerDown={(ev) => { if (fishing?.stage === "bite") { hook(); return; } if (phase !== "playing" || dlg || fishing) return; if (joy && ev.pointerType !== "mouse") return; const r = (ev.target as HTMLCanvasElement).getBoundingClientRect(); engineRef.current?.click(ev.clientX - r.left, ev.clientY - r.top); }} />
 
       {phase === "playing" && (
         <>
@@ -572,7 +587,7 @@ export default function CityGame() {
             <button className="cr-sq" aria-label="Menu" onClick={() => setMenuOpen((m) => !m)}><Icon name="menu" size={18} /></button>
           </div>
           {/* bottom left: tools */}
-          <div className="cr-hud-bl absolute bottom-2 left-2 z-20 flex items-end gap-1.5 sm:bottom-3 sm:left-3">
+          <div className={"cr-hud-bl absolute bottom-2 left-2 z-20 flex items-end gap-1.5 sm:bottom-3 sm:left-3 " + (joy ? "joy" : "")}>
             {(["pickaxe", "rod", "hoe"] as ToolId[]).map((id, i) => {
               const t = save.tools[id]; const pct = t.dur / MAX_DUR[t.tier];
               return (
@@ -585,6 +600,17 @@ export default function CityGame() {
             })}
             <div className="cr-plate cr-toolinfo hidden sm:flex"><div><div className="cr-plate-title">{TOOL_NAMES[save.active][save.tools[save.active].tier]}</div><div className="cr-plate-sub">{save.tools[save.active].dur} / {MAX_DUR[save.tools[save.active].tier]} durability</div></div></div>
           </div>
+          {joy && !dlg && !fishing && !bagOpen && !menuOpen && !storeOpen && board === null && (
+            <>
+              <Joystick engine={engineRef} />
+              <ActionButton ready={!!hud.prompt} label="Use" onPress={() => engineRef.current?.interact()} />
+            </>
+          )}
+          {(coarse || joy) && (
+            <div className="absolute left-1/2 top-2 z-20 -translate-x-1/2 sm:top-3">
+              <MoveToggle mode={moveMode} onChange={chooseMove} />
+            </div>
+          )}
           {!coarse && <div className="cr-keys pointer-events-none absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 md:block">WASD or click to move · E to interact · I bag · Z zoom</div>}
         </>
       )}
@@ -647,6 +673,11 @@ export default function CityGame() {
             <div className="cr-kicker">Settler</div>
             <div className="cr-plate-title mb-2">{profile?.name} <span className="opacity-60">the {st?.name}</span></div>
             <button className="cr-cta w-full" onClick={() => setMuted((m) => !m)}><Icon name={muted ? "sound_off" : "sound_on"} size={16} className="mr-2" />{muted ? "Sound off" : "Sound on"}</button>
+            <div className="cr-kicker mt-2">Movement</div>
+            <div className="cr-menu-move">
+              <button className={"cr-cta " + (joy ? "on" : "")} onClick={() => chooseMove("joystick")}>Joystick</button>
+              <button className={"cr-cta " + (!joy ? "on" : "")} onClick={() => chooseMove("tap")}>Tap</button>
+            </div>
             <button className="cr-cta mt-1.5 w-full" onClick={newCharacter}>New character</button>
           </div>
         </div>

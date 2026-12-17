@@ -21,22 +21,17 @@ export default function LoadingScreen({ progress, ready, leaving, onPlay, onCont
   const pct = Math.round(Math.max(0, Math.min(1, progress)) * 100);
   return (
     <div className={"cr-load absolute inset-0 z-40 flex flex-col overflow-hidden bg-[#0a2a3a] transition-opacity duration-700 " + (leaving ? "pointer-events-none opacity-0" : "opacity-100")} aria-label="CrystalRush loading screen">
+      {/* Full-bleed key art: covers the whole screen edge to edge on phones and desktop, framed so the logo and all three characters stay in view. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/city/keyart_v6.jpg" alt="" aria-hidden draggable={false}
-        className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl brightness-[0.55]" />
-      {/* The art always shows whole (object-contain) inside the space above the controls, so the logo is never cut on short landscape phones. */}
-      <div className="cr-load-stage relative flex min-h-0 flex-1 items-center justify-center px-2 pt-[max(6px,env(safe-area-inset-top))]">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/city/keyart_v6.jpg" alt="CrystalRush: the farmer, the fisher and the miner" draggable={false}
-          className="cr-kenburns block h-full w-full object-contain" />
-      </div>
+      <img src="/city/keyart_v6.jpg" alt="CrystalRush: the farmer, the fisher and the miner" draggable={false}
+        className="cr-load-art absolute inset-0 h-full w-full object-cover" style={{ objectPosition: "center 32%" }} />
       <div className="pointer-events-none absolute inset-0">
         {[12, 27, 41, 58, 73, 86, 19, 66].map((l, i) => (
           <span key={l} className="cr-spark absolute block" style={{ left: l + "%", bottom: "-4%", animationDelay: (i * 0.9) + "s", width: 4 + (i % 3) * 2, height: 4 + (i % 3) * 2 }} />
         ))}
       </div>
 
-      <div className="cr-load-ui relative z-10 flex shrink-0 flex-col items-center bg-[linear-gradient(180deg,rgba(4,20,26,0)_0%,rgba(4,20,26,0.82)_38%,rgba(4,20,26,0.96)_100%)] px-5 pb-[max(10px,env(safe-area-inset-bottom))] pt-3">
+      <div className="cr-load-ui absolute inset-x-0 bottom-0 z-10 flex flex-col items-center px-5 pb-[max(10px,env(safe-area-inset-bottom))] pt-10" style={{ background: "linear-gradient(to top, rgba(8,14,22,0.88) 0%, rgba(8,14,22,0.45) 60%, transparent 100%)" }}>
         <div className="w-full max-w-[560px]">
           {!ready ? (
             <>
@@ -74,7 +69,6 @@ export default function LoadingScreen({ progress, ready, leaving, onPlay, onCont
         </div>
       </div>
       <style>{`
-        .cr-load-stage img { filter: drop-shadow(0 6px 18px rgba(0,0,0,0.45)); }
         @media (max-height: 460px) {
           .cr-load-ui { padding-top: 6px; }
           .cr-load-ui .cr-play { padding-top: 6px; padding-bottom: 6px; font-size: 18px; }

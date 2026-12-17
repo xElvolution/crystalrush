@@ -49,6 +49,8 @@ export class CityEngine {
   actionSheets: Partial<Record<Action, HTMLCanvasElement>> = {};
   folkSheets: Record<string, HTMLCanvasElement> = {};
   keys = new Set<string>();
+  /** virtual joystick vector, each axis -1..1 (touch controls) */
+  stick = { x: 0, y: 0 };
   zoom = 1; zoomMul = 1; focusMul = 1; focusT = 1; focus: { x: number; y: number } | null = null;
   camX = 0; camY = 0; t = 0; last = 0; raf = 0; dpr = 1; vw = 0; vh = 0;
   grid!: Uint8Array; gw = 0; gh = 0;
@@ -192,6 +194,10 @@ export class CityEngine {
   }
 
   // ---------------------------------------------------------------- input
+  setStick(x: number, y: number) {
+    this.stick = { x, y };
+    if ((x || y) && this.player) { this.player.path = []; this.pendingInteract = null; this.marker = null; }
+  }
   key(code: string, down: boolean) { if (down) this.keys.add(code); else this.keys.delete(code); if (down && this.dirKeys()) { this.player.path = []; this.pendingInteract = null; this.marker = null; } }
   dirKeys() { const k = this.keys; return k.has("KeyW") || k.has("KeyA") || k.has("KeyS") || k.has("KeyD") || k.has("ArrowUp") || k.has("ArrowDown") || k.has("ArrowLeft") || k.has("ArrowRight"); }
   screenToWorld(px: number, py: number) { return [px / this.zoom + this.camX, py / this.zoom + this.camY] as [number, number]; }
@@ -304,7 +310,9 @@ export class CityEngine {
       if (k.has("KeyD") || k.has("ArrowRight")) dx += 1;
       if (k.has("KeyW") || k.has("ArrowUp")) dy -= 1;
       if (k.has("KeyS") || k.has("ArrowDown")) dy += 1;
+      const sx = this.stick.x, sy = this.stick.y, sm = Math.hypot(sx, sy);
       if (dx || dy) this.moveActor(p, dx, dy, dt, true);
+      else if (sm > 0.001) this.moveActor(p, sx, sy, dt * Math.min(1, sm), true);   // analog: same top speed and collisions as WASD
       else if (p.path.length) {
         if (this.followPath(p, dt)) { this.marker = null; if (this.pendingInteract) { const it = this.pendingInteract; this.pendingInteract = null; this.faceToward(it); this.opts.onInteract(it); } }
       } else p.moving = false;

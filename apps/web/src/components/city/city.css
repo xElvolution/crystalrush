@@ -74,7 +74,7 @@
 
 /* onboarding */
 .cr-ob-wrap { background: radial-gradient(ellipse at 50% 30%, rgba(30, 60, 110, 0.55), rgba(8, 10, 26, 0.92)), url(/city/keyart_v6.jpg) center/cover; }
-.cr-ob { min-height: min(440px, calc(100vh - 24px)); }
+.cr-ob { min-height: min(440px, calc(100vh - 24px)); min-height: min(440px, calc(100dvh - 24px)); }
 .cr-ob-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .cr-kicker { font-size: 12.5px; letter-spacing: 0.2em; text-transform: uppercase; color: #8fe9f5; }
 .cr-h2 { font-size: 26px; font-weight: 700; color: #ffffff; text-shadow: 0 2px 0 #071233; margin: 0; }
@@ -280,4 +280,46 @@
   .cr-board-list.tasks li span { display: inline; }
   .cr-board-tabs { margin-top: 5px; }
   .cr-board .mt-2 { margin-top: 4px; }
+}
+
+/* ---------------------------------------------------------------- touch controls: Call of Duty style virtual joystick + action button */
+.cr-joy { position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: 14px; width: 116px; height: 116px; z-index: 22; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.cr-joy-base { position: absolute; inset: 0; border-radius: 50%; border: 3px solid rgba(217, 164, 65, 0.85);
+  background: radial-gradient(circle at 50% 50%, rgba(12, 22, 50, 0.30) 0%, rgba(12, 22, 50, 0.46) 62%, rgba(12, 22, 50, 0.62) 100%);
+  box-shadow: inset 0 0 0 2px rgba(11, 20, 48, 0.75), 0 3px 0 rgba(11, 20, 48, 0.55); }
+.cr-joy-base::after { content: ""; position: absolute; inset: 9px; border-radius: 50%; border: 2px dashed rgba(232, 251, 255, 0.16); }
+.cr-joy-tick { position: absolute; background: rgba(255, 228, 138, 0.85); }
+.cr-joy-tick.n, .cr-joy-tick.s { left: 50%; width: 4px; height: 8px; margin-left: -2px; }
+.cr-joy-tick.n { top: 4px; } .cr-joy-tick.s { bottom: 4px; }
+.cr-joy-tick.e, .cr-joy-tick.w { top: 50%; width: 8px; height: 4px; margin-top: -2px; }
+.cr-joy-tick.e { right: 4px; } .cr-joy-tick.w { left: 4px; }
+.cr-joy-nub { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%;
+  border: 3px solid #3a2412; background: radial-gradient(circle at 38% 32%, #fff1c2 0%, #f0c25a 38%, #d9a441 62%, #a8741f 100%);
+  box-shadow: inset 0 -3px 0 rgba(90, 52, 10, 0.55), inset 0 2px 0 rgba(255, 250, 225, 0.7), 0 3px 0 #1a1208, 0 5px 10px rgba(0, 0, 0, 0.45); transition: transform 60ms linear; }
+.cr-joy-nub::after { content: ""; position: absolute; inset: 13px; border-radius: 50%; border: 2px solid rgba(58, 36, 18, 0.45); }
+.cr-joy.on .cr-joy-base { border-color: #ffe48a; }
+.cr-joy.on .cr-joy-nub { transition: none; }
+.cr-act { position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: 30px; width: 76px; height: 76px; z-index: 22; border-radius: 50%; touch-action: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  border: 3px solid #3a2412; background: radial-gradient(circle at 40% 32%, rgba(40, 70, 110, 0.92) 0%, rgba(12, 22, 50, 0.92) 70%);
+  box-shadow: inset 0 0 0 2px #d9a441, 0 4px 0 #1a1208, 0 6px 12px rgba(0, 0, 0, 0.4); color: #fff1c2; font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+.cr-act:active { transform: translateY(2px); box-shadow: inset 0 0 0 2px #ffe48a, 0 2px 0 #1a1208; }
+.cr-act.ready { box-shadow: inset 0 0 0 2px #ffe48a, 0 4px 0 #1a1208, 0 0 0 3px rgba(255, 228, 138, 0.35); }
+.cr-act-ico { position: relative; width: 22px; height: 22px; }
+.cr-act-ico::before { content: ""; position: absolute; left: 2px; top: 1px; width: 16px; height: 12px; border-radius: 4px; background: #ffe48a; box-shadow: 0 2px 0 #a8741f; }
+.cr-act-ico::after { content: ""; position: absolute; left: 6px; top: 12px; width: 6px; height: 6px; background: #ffe48a; clip-path: polygon(0 0, 100% 0, 0 100%); }
+.cr-move-toggle { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px 0 7px; background: rgba(12, 22, 50, 0.86); border: 2px solid rgba(217, 164, 65, 0.9);
+  box-shadow: inset 0 0 0 2px #0b1430; color: #fff1c2; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; touch-action: manipulation; }
+.cr-move-toggle:active { transform: translateY(1px); }
+.cr-move-ico { position: relative; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #d9a441; }
+.cr-move-ico::after { content: ""; position: absolute; left: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: #ffe48a; }
+.cr-move-ico.tap { border-radius: 3px; }
+.cr-move-ico.tap::after { left: 4px; top: 2px; width: 5px; height: 8px; border-radius: 3px 3px 2px 2px; }
+.cr-menu-move { display: flex; gap: 4px; margin-top: 6px; }
+.cr-menu-move .cr-cta { flex: 1; }
+.cr-menu-move .cr-cta.on { color: #3a2412; background: #ffe48a; border-color: #3a2412; }
+/* joystick mode on short landscape screens: hotbar moves to bottom centre so the thumbs own the corners */
+@media (max-height: 500px) {
+  .cr-hud-bl.joy { left: 50%; right: auto; transform: translateX(-50%); bottom: 8px; }
+  .cr-joy { width: 112px; height: 112px; bottom: 12px; }
 }

@@ -43,7 +43,25 @@ def pier_rgba():
     if n2 > 1:
         sz = ndimage.sum(keep, lab2, range(1, n2 + 1)); ys2 = [sl[0].start for sl in ndimage.find_objects(lab2)]
         keep = np.isin(lab2, [i + 1 for i in range(n2) if sz[i] > 300 or (ys2[i] < 170 and sz[i] > 60)])
+    keep = keep & ~arch_pockets(a, keep)
     return Image.fromarray(np.dstack([a.astype(np.uint8), (keep * 255).astype(np.uint8)]), "RGBA")
+
+def arch_pockets(a, keep):
+    """the white background trapped inside the open pavilion arches and between the railing balusters
+    (the cutout filled those holes); the white canopy stripes sit above this band and are untouched"""
+    h = a.shape[0]
+    yy = np.arange(h)[:, None]
+    band = (yy >= 200) & (yy <= 300)   # pavilion arches and railing, below the canopy hem
+    whiteish = (a.min(2) > 195) & keep & band
+    lab, n = ndimage.label(whiteish)
+    out = np.zeros_like(keep)
+    for i, sl in enumerate(ndimage.find_objects(lab)):
+        comp = lab == i + 1
+        if comp.sum() < 6: continue
+        # grow into the pale anti-aliased rim, but never into wood, ink or the blue canopy
+        rim = ndimage.binary_dilation(comp, iterations=2) & keep & band & (a.min(2) > 165) & ~((a[..., 2] > a[..., 0] + 25))
+        out |= rim
+    return out
 
 def pier_scaled():
     p = pier_rgba()
