@@ -376,3 +376,12 @@ def build_city():
     ]
     s.spawn = (X(48), X(31) + 8)
     return s
+
+# ---------------------------------------------------------------- v6: approved environment art (trees, Tool Shop, stalls, plaza props, textured ground)
+import sys as _s6, os as _o6
+_s6.path.insert(0, _o6.path.join(_o6.path.dirname(_o6.path.abspath(__file__)), "..", "v6"))
+import env as _V6E
+_V6E.patch_tiles()
+_build_city_v5 = build_city
+def build_city():
+    return _V6E.apply_city(_build_city_v5())

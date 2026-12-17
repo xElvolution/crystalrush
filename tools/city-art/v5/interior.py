@@ -62,5 +62,5 @@ def build(s, sid, keep_home_spots):
     s.interact.append(dict(id="plaque_" + sid, prompt="Read the House Deed plaque", x=int(W * 0.5) - 26, y=wall_bottom - 4, w=52, h=24, kind="talk", npc="plaque", title="House Deed"))
     s.spawn = (dx, IH - 30)
     s.zones = [dict(name=s.name, x=0, y=0, w=W, h=H)]
-    s.extra["view"] = 800
+    s.extra["view"] = 800; s.extra["charScale"] = 1.9
     s.extra["bg"] = "#1c1830"

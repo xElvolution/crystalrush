@@ -538,5 +538,7 @@ def _wrap5(fn, build):
     wrapped.__name__ = fn.__name__
     return wrapped
 farm = _wrap5(farm, _V5W.build_farm)
-dock = _wrap5(dock, _V5W.build_dock)
+_s5.path.insert(0, _o5.path.join(_o5.path.dirname(_o5.path.abspath(__file__)), "..", "v6"))
+import dock as _V6D
+dock = _wrap5(dock, _V6D.build_dock)
 SCENES = [dock, mine, farm]

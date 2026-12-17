@@ -13,7 +13,7 @@ export interface SceneData {
   id: string; width: number; height: number; city: string; spawn: [number, number]; ground: string;
   sprites: Record<string, SpriteInfo>; objects: MapObject[]; colliders: Rect[]; interact: Interact[];
   lights: [number, number, number, string][]; smoke: [number, number][]; water: Rect[]; zones: Zone[]; npcs: NpcDef[];
-  view?: number; indoor?: boolean; extraSprites?: string[]; music?: string; bg?: string;
+  view?: number; charScale?: number; indoor?: boolean; extraSprites?: string[]; music?: string; bg?: string;
   fx?: FountainFx[]; ambient?: { butterflies?: [number, number][]; birds?: boolean };
 }
 export interface HudState { scene: string; zone: string; tileX: number; tileY: number; prompt: Interact | null }
@@ -125,7 +125,7 @@ export class CityEngine {
 
   // ---------------------------------------------------------------- collision
   hits(x: number, y: number) {
-    const l = x - FEET_W / 2, t = y - FEET_H, r = l + FEET_W, b = y;
+    const k = this.charK(), l = x - FEET_W * k / 2, t = y - FEET_H * k, r = l + FEET_W * k, b = y;
     if (l < 0 || r > this.scene.width || t < 0 || b > this.scene.height) return true;
     for (const c of this.scene.colliders) if (l < c[0] + c[2] && r > c[0] && t < c[1] + c[3] && b > c[1]) return true;
     for (const n of this.npcs) if (n.id && Math.abs(n.x - x) < 12 && y > n.y - 8 && y < n.y + 4) return true;
@@ -267,7 +267,7 @@ export class CityEngine {
   moveActor(a: Actor, dx: number, dy: number, dt: number, collide: boolean) {
     const len = Math.hypot(dx, dy);
     if (len < 1e-4) { a.moving = false; return; }
-    const sp = (a.isPlayer ? SPEED : SPEED * 0.5) * dt;
+    const sp = (a.isPlayer ? SPEED : SPEED * 0.5) * this.charK() * dt;
     const vx = (dx / len) * sp, vy = (dy / len) * sp;
     if (Math.abs(dx) > Math.abs(dy) * 1.05) a.dir = dx < 0 ? "left" : "right"; else a.dir = dy < 0 ? "up" : "down";
     if (!collide) { a.x += vx; a.y += vy; }
@@ -277,7 +277,7 @@ export class CityEngine {
   followPath(a: Actor, dt: number) {
     const p = a.path[0]; if (!p) { a.moving = false; return true; }
     const dx = p[0] - a.x, dy = p[1] - a.y, d = Math.hypot(dx, dy);
-    const step = (a.isPlayer ? SPEED : SPEED * 0.5) * dt;
+    const step = (a.isPlayer ? SPEED : SPEED * 0.5) * this.charK() * dt;
     if (d <= step) { a.x = p[0]; a.y = p[1]; a.path.shift(); a.moving = true; a.anim += dt * 8; return !a.path.length; }
     this.moveActor(a, dx, dy, dt, false);
     return false;
@@ -356,18 +356,21 @@ export class CityEngine {
 
   // ---------------------------------------------------------------- render
   frameOf(a: Actor) { return a.moving ? Math.floor(a.anim) % 4 : 1; }
+  /** actors are drawn larger in rooms whose art is painted at a closer scale (house interiors) */
+  charK() { return this.scene?.charScale ?? 1; }
   drawActor(a: Actor) {
-    const c = this.ctx, x = Math.round(a.x), y = Math.round(a.y);
+    const c = this.ctx, x = Math.round(a.x), y = Math.round(a.y), k = this.charK();
+    const S = Math.round(64 * k), ox = Math.round(32 * k), oy = Math.round(61 * k);
     c.fillStyle = "rgba(24,22,48,0.32)";
-    c.beginPath(); c.ellipse(x + 1, y - 1, 10, 4, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(x + 1, y - 1, 10 * k, 4 * k, 0, 0, Math.PI * 2); c.fill();
     if (a.isPlayer && this.action) {
       const sh = this.actionSheets[this.action.kind];
       const fr = Math.min(3, Math.floor(this.action.t / 0.11));
-      if (sh) { c.drawImage(sh, DIRS[a.dir] * 64, fr * 64, 64, 64, x - 32, y - 61, 64, 64); return; }
+      if (sh) { c.drawImage(sh, DIRS[a.dir] * 64, fr * 64, 64, 64, x - ox, y - oy, S, S); return; }
     }
-    if (a.isPlayer && this.bobber && this.actionSheets.fish) { c.drawImage(this.actionSheets.fish, DIRS[a.dir] * 64, 3 * 64, 64, 64, x - 32, y - 61, 64, 64); return; }
-    const bob = !a.moving && Math.floor(this.t * 1.4 + (a.x + a.y) * 0.013) % 2 === 1 ? 1 : 0;   // idle breathing
-    c.drawImage(a.sheet, DIRS[a.dir] * 64, this.frameOf(a) * 64, 64, 64, x - 32, y - 61 + bob, 64, 64);
+    if (a.isPlayer && this.bobber && this.actionSheets.fish) { c.drawImage(this.actionSheets.fish, DIRS[a.dir] * 64, 3 * 64, 64, 64, x - ox, y - oy, S, S); return; }
+    const bob = !a.moving && Math.floor(this.t * 1.4 + (a.x + a.y) * 0.013) % 2 === 1 ? Math.round(k) : 0;   // idle breathing
+    c.drawImage(a.sheet, DIRS[a.dir] * 64, this.frameOf(a) * 64, 64, 64, x - ox, y - oy + bob, S, S);
   }
   render() {
     const c = this.ctx, Z = this.zoom * this.dpr, cw = this.canvas.width, ch = this.canvas.height, sc = this.scene, p = this.player;
@@ -445,7 +448,7 @@ export class CityEngine {
     for (const o of sc.objects) {
       if (o.sort <= p.y || (o.id && this.hidden.has(o.id))) continue;
       const s = sc.sprites[o.s]; const ox = o.x - s.ax, oy = o.y - s.ay;
-      if (p.x > ox + 8 && p.x < ox + s.w - 8 && p.y - 46 > oy && p.y - 10 < o.y && o.sort - p.y < 200) { this.drawActor(p); break; }
+      if (p.x > ox + 8 && p.x < ox + s.w - 8 && p.y - 46 * this.charK() > oy && p.y - 10 < o.y && o.sort - p.y < 200) { this.drawActor(p); break; }
     }
     c.globalAlpha = 1;
     // particles
@@ -492,7 +495,7 @@ export class CityEngine {
     if (this.tags) {
       c.font = "700 " + Math.round(10 * D) + "px ui-sans-serif, system-ui, sans-serif";
       for (const a of [...this.npcs, p]) {
-        const sx = Math.round((a.x - this.camX) * Z), sy = Math.round((a.y - 54 - this.camY) * Z) - Math.round(6 * D);
+        const sx = Math.round((a.x - this.camX) * Z), sy = Math.round((a.y - 54 * this.charK() - this.camY) * Z) - Math.round(6 * D);
         if (sx < -60 || sy < -20 || sx > cw + 60 || sy > ch + 20) continue;
         const w = c.measureText(a.name).width + 10 * D, hgt = 15 * D;
         c.fillStyle = a.isPlayer ? "rgba(20,60,72,0.82)" : a.id ? "rgba(36,26,64,0.82)" : "rgba(20,18,36,0.62)";
