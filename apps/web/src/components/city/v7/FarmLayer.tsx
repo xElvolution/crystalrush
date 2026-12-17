@@ -49,7 +49,7 @@ export function FarmLayer({ engine, grid, tiles, tool, now, onTap, canPlant }: {
             {ready && <V7Icon name={CROP_ICON[t.crop!]} className="v7-crop" size={Math.round(th * 0.5)} />}
             {growing && <span className="v7-tmr">{"00:" + String(left).padStart(2, "0")}</span>}
             {ready && <span className="v7-tmr rdy">READY!</span>}
-            {empty && can && <span className="v7-tap">TAP TO PLANT</span>}
+            {empty && can && <span className="v7-tap">PLANT</span>}
           </div>
         );
       })}

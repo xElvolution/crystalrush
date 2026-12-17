@@ -234,7 +234,7 @@
 .v7-tile.rdy { border-color: #4ce08a; box-shadow: 0 0 10px rgba(76, 224, 138, 0.7); }
 @keyframes v7Glow { from { box-shadow: inset 0 0 0 0 rgba(244, 200, 75, 0); } to { box-shadow: inset 0 0 12px 0 rgba(244, 200, 75, 0.45); } }
 .v7-crop { position: absolute; left: 50%; bottom: 8%; transform: translateX(-50%); pointer-events: none; }
-.v7-tap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: calc(7px / var(--z, 1)); color: #fff6cf; text-shadow: 2px 2px 0 #090a0f, -2px 2px 0 #090a0f; white-space: nowrap; pointer-events: none; }
+.v7-tap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 9px; color: #fff6cf; text-shadow: 2px 2px 0 #090a0f, -2px 2px 0 #090a0f; white-space: nowrap; pointer-events: none; }
 .v7-tmr { position: absolute; left: 50%; top: -6px; transform: translate(-50%, -100%); font-size: calc(7px / var(--z, 1)); padding: calc(3px / var(--z, 1)) calc(4px / var(--z, 1)); background: #181a22; border: calc(2px / var(--z, 1)) solid #090a0f; box-shadow: inset 0 0 0 1px #3a4154; white-space: nowrap; line-height: 1; z-index: 3; pointer-events: none; }
 .v7-tmr.rdy { background: #4ce08a; color: #06230f; animation: v7Pulse 0.6s steps(2) infinite; }
 .v7-hot { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 22; display: flex; align-items: center; gap: 8px; padding: 7px 10px; }
@@ -255,7 +255,7 @@
   .v7-loc-t { font-size: 8px; } .v7-loc-s { font-size: 6px; margin-top: 2px; }
   .v7-obj { width: 200px; padding: 5px 7px 6px; } .v7-obj li { font-size: 6px; margin: 4px 0; } .v7-obj-h { font-size: 6px; padding-bottom: 4px; }
   .v7-tr { right: 62px; top: 8px; gap: 5px; } .v7-cur { height: 32px; padding: 0 7px; font-size: 8px; gap: 5px; } .v7-cur .v7-ic { width: 18px; height: 18px; } .v7-cur small { display: none; }
-  .v7-stack { right: 5px; top: 8px; width: 52px; gap: 4px; } .v7-ib { width: 50px; height: 40px; } .v7-ib .v7-ic { width: 20px; height: 20px; } .v7-ib span { font-size: 5px; }
+  .v7-stack { right: 5px; top: 6px; width: 52px; gap: 3px; } .v7-ib { width: 50px; height: 34px; gap: 1px; } .v7-ib .v7-ic { width: 20px; height: 20px; } .v7-ib span { font-size: 5px; }
   .v7-chat { bottom: 8px; left: 8px; } .v7-chat-bar { height: 38px; } .v7-chat-bar input { height: 26px; }
   .v7-bag { width: calc(100vw - 80px); height: calc(100vh - 16px); padding: 8px; } .v7-in { padding: 6px 8px 8px; }
   .v7-bag-h { padding-bottom: 5px; } .v7-emb { width: 32px; height: 32px; } .v7-bag-h h2 { font-size: 10px; } .v7-tabs { margin-top: 6px; } .v7-tab { padding: 5px 8px; font-size: 6px; }
@@ -269,7 +269,7 @@
   .v7-woodf { right: 64px; width: 300px; height: calc(100vh - 70px); top: auto; bottom: 8px; transform: none; padding: 8px; }
   .v7-reel { width: 160px; height: 62px; font-size: 10px; transform: translateX(calc(-50% - 170px)); bottom: 10px; } .v7-reel.hold { transform: translateX(calc(-50% - 170px)) translateY(3px); }
   .v7-fish-cta { bottom: 10px; } .v7-fish-cta .v7-btn { min-width: 130px; font-size: 9px; padding: 10px 12px; }
-  .v7-hot { bottom: 6px; padding: 4px 6px; gap: 5px; } .v7-hs { width: 104px; height: 44px; gap: 4px; padding: 0 5px; } .v7-hs .v7-ic { width: 28px; height: 28px; } .v7-hs .nm { font-size: 5px; }
+  .v7-hot { bottom: 6px; padding: 4px 6px; gap: 5px; } .v7-hs { width: 64px; height: 38px; gap: 3px; padding: 0 4px; justify-content: center; } .v7-hs .v7-ic { width: 26px; height: 26px; } .v7-hs .nm, .v7-hs br { display: none; } .v7-hs .ct { font-size: 7px; } .v7-hs .seltag { font-size: 5px; }
   .v7-banners { right: 62px; top: 70px; } .v7-banner { font-size: 7px; padding: 5px 9px 5px 6px; } .v7-banner .v7-ic { width: 20px; height: 20px; }
   .v7-panel { right: 62px; top: 48px; width: 260px; padding: 8px; }
 }
