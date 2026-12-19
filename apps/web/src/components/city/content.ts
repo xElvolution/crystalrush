@@ -81,7 +81,7 @@ export const LINES: Record<string, string[]> = {
     "Good to see you, {name}. The plaza fills up every evening once the carts come back from the mine.",
     "The [[Crystal Arena]] hosts the weekly mining league. Earn [[Gems]] and your name goes up on the champions wall.",
   ],
-  zara: ["Fresh work on the board, {name}. Pick a job, bring back the goods and I pay in [[Gems]] on the spot."],
+  zara: ["Fresh work on the board, {name}. Pick a job, bring back the goods and I pay in [[Gems]] and [[Rush Coins]] on the spot."],
   wren: ["Every settler is on the town register. You are listed as a {role} living on [[Lantern Lane]].", "Lost? The [[Cart Station]] is north of the plaza and the [[Supermarket]] is on [[Market Street]]."],
   bea: ["Welcome to the [[Council Chamber]]. Settlers meet here every week to vote on what the town builds next.", "Take a seat on any bench. The next vote is on a new [[rail line]] to the Crystal Mine, so bring your ideas."],
   mira: ["Welcome to the Supermarket! I buy [[fish]], [[ore]] and [[crops]] at fair prices, and I stock [[seeds]] and [[Glow Bait]]."],
@@ -96,7 +96,7 @@ export const LINES: Record<string, string[]> = {
   pitch: ["Through the gates you can see the pitch and the stands, freshly painted teal and cream for the league final this weekend."],
   bed: ["You rest for a while. Your tools are where you left them and the day is still young."],
   exchange_none: ["Come back with [[crystals]] from the mine and I will make you an offer."],
-  plaque: ["This home is part of the Crystal Hollow housing register. [[House Deed NFTs]] open at wallet launch."],
+  plaque: ["This home is part of the Crystal Hollow housing register. Step inside anytime to tour the furnished rooms."],
   loft: ["You climb a few rungs. The hay loft is stacked with feed for the winter. Nothing to grab up here yet."],
   stairs: ["The stairs creak up to Juno's bedroom. Better not wander into someone else's room."],
   vault: ["The town vault is sealed tight. Councillor Bea keeps the only key."],
@@ -105,16 +105,8 @@ export const LINES: Record<string, string[]> = {
 
 export const TOOL_ICONS = ["pickaxe", "rod", "rake"];
 
-/** Currencies. Gems are the everyday soft currency earned by mining, fishing and farming.
- *  The premium currency is topped up with money and becomes the on-chain token at the wallet launch.
- *  Rename it here only. */
+/** Currencies. Gems are the everyday soft currency earned by mining, fishing, farming and trading.
+ *  Rush Coins are a rare in-game reward earned by completing Task Board jobs. */
 export const SOFT_CURRENCY = "Gems";
 export const PREMIUM_CURRENCY = "Rush Coins";
-export const PREMIUM_PAYMENTS_LIVE = false;
-export const PREMIUM_PACKS: { id: string; coins: number; bonus: number; tag?: string }[] = [
-  { id: "p80", coins: 80, bonus: 0 },
-  { id: "p400", coins: 400, bonus: 40, tag: "Popular" },
-  { id: "p1000", coins: 1000, bonus: 150 },
-  { id: "p2400", coins: 2400, bonus: 400, tag: "Best value" },
-];
 export const PREMIUM_USES = ["Outfits and hats", "Tool skins", "House decor", "Name plates"];

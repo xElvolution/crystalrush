@@ -1,6 +1,7 @@
 /* Crystal Hollow engine: scenes, canvas renderer, movement, collisions, y-sorting, camera, effects and town folk. */
 
 import { composeSheet, FOLK, isV8Sheet, type Look, type Action } from "./charsheet";
+import { isPerfEnabled, PerfSampler } from "./perf";
 
 export type Rect = [number, number, number, number];
 export interface SpriteInfo { w: number; h: number; ax: number; ay: number }
@@ -25,6 +26,69 @@ const DIRS: Record<Dir, number> = { down: 0, left: 1, up: 2, right: 3 };
 const FEET_W = 14, FEET_H = 6, CELL = 16, SPEED = 104;
 /** layered (pre v8) sheets are drawn slightly smaller so every body matches the painted v8 starters (48px tall in a 64px cell) */
 const LEGACY_K = 0.84;
+const MAX_DPR = 2;
+const MAX_BACKING_PIXELS = 2_300_000;
+const GLOW_SIZE = 128;
+const LIGHT_RGB: Record<string, string> = {
+  crystal: "110,236,255",
+  violet: "180,140,255",
+  forge: "255,128,48",
+  warm: "255,196,112",
+};
+const BURST_COLS: Record<string, string[]> = {
+  spark: ["#fff6c8", "#ffd35a", "#ff9a3c"],
+  crystal: ["#d4fcff", "#72e6f4", "#b48cff", "#ffffff"],
+  splash: ["#d6f6ff", "#8ae0f6", "#ffffff"],
+  dust: ["#c9b08a", "#a58a62", "#e2d3b4"],
+  leaf: ["#86d356", "#56b23f", "#f2d062"],
+  gold: ["#fff0a0", "#f6c548", "#ffffff"],
+};
+const SPARKLE_ARMS = [0, 1, 2, 3, 2, 1, 0, 0, 0, 0, 0, 0];
+const BUTTERFLY_COLS = ["#ff94b4", "#f6c548", "#72e6f4", "#b48cff", "#ffffff"];
+
+interface DrawItem {
+  y: number;
+  kind: 0 | 1 | 2; // 0 = map object, 1 = actor, 2 = fountain fx
+  o: MapObject | null;
+  a: Actor | null;
+  f: FountainFx | null;
+  front: boolean;
+}
+
+/** Stable in-place sort over arr[0..n-1] using a preallocated scratch buffer (zero allocations). */
+function sortDrawItems(arr: DrawItem[], scratch: DrawItem[], n: number): void {
+  if (n <= 1) return;
+  const RUN = 16;
+  for (let start = 0; start < n; start += RUN) {
+    const end = start + RUN < n ? start + RUN : n;
+    for (let i = start + 1; i < end; i++) {
+      const cur = arr[i];
+      const cy = cur.y;
+      let j = i - 1;
+      while (j >= start && arr[j].y > cy) {
+        arr[j + 1] = arr[j];
+        j--;
+      }
+      arr[j + 1] = cur;
+    }
+  }
+  if (n <= RUN) return;
+  for (let width = RUN; width < n; width <<= 1) {
+    for (let left = 0; left < n; left += width << 1) {
+      const mid = left + width < n ? left + width : n;
+      const right = left + (width << 1) < n ? left + (width << 1) : n;
+      if (mid >= right || arr[mid - 1].y <= arr[mid].y) continue;
+      let i = left, j = mid, k = left;
+      while (i < mid && j < right) {
+        if (arr[i].y <= arr[j].y) scratch[k++] = arr[i++];
+        else scratch[k++] = arr[j++];
+      }
+      while (i < mid) scratch[k++] = arr[i++];
+      while (j < right) scratch[k++] = arr[j++];
+      for (let p = left; p < right; p++) arr[p] = scratch[p];
+    }
+  }
+}
 
 const assetUrl = (g: string) => (g.startsWith("/") ? g : BASE + g);
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -71,11 +135,32 @@ export class CityEngine {
   hidden = new Set<string>(); swaps: Record<string, string> = {};
   bars: Record<string, { x: number; y: number; v: number; t: number }> = {};
   tags = true;
+  perf: PerfSampler | null = null;
+
+  // Reusable scratch pools and caches (eliminates per-frame allocations)
+  private drawPool: DrawItem[] = [];
+  private drawScratch: DrawItem[] = [];
+  private drawCount = 0;
+  private particlePool: Particle[] = [];
+  private tagFont = "700 10px ui-sans-serif, system-ui, sans-serif";
+  private floaterFont = "800 12px ui-sans-serif, system-ui, sans-serif";
+  private nameWidthFont = "";
+  private nameWidths = new Map<string, number>();
+  private glowSprites: Record<string, HTMLCanvasElement> = {};
+  private vignetteGrad: CanvasGradient | null = null;
+  private vigW = 0; private vigH = 0; private vigScene = "";
+  private lastHudScene = ""; private lastHudZone = ""; private lastHudTx = -1; private lastHudTy = -1; private lastHudPromptId = "";
+  // Reusable generation-stamped A* buffers
+  private pfN = 0; private pfStamp = 0;
+  private pfSeen = new Uint32Array(0); private pfClosed = new Uint32Array(0);
+  private pfGs = new Float32Array(0); private pfFrom = new Int32Array(0);
+  private pfF = new Float32Array(0); private pfHeap = new Int32Array(0);
 
   constructor(canvas: HTMLCanvasElement, opts: EngineOptions) {
     this.canvas = canvas; this.opts = opts;
     const ctx = canvas.getContext("2d"); if (!ctx) throw new Error("no 2d context");
     this.ctx = ctx;
+    if (isPerfEnabled()) this.perf = new PerfSampler();
   }
 
   // ---------------------------------------------------------------- loading
@@ -124,7 +209,9 @@ export class CityEngine {
     const folkNeed = sc.npcs.map((n) => n.sheet).filter((k) => !this.folkSheets[k] && FOLK[k]);
     await Promise.all(folkNeed.map((k) => composeSheet(FOLK[k], "walk").then((c) => (this.folkSheets[k] = c))));
     this.scene = sc; this.ground = this.grounds[id];
-    this.hidden.clear(); this.swaps = {}; this.bars = {}; this.particles = []; this.floaters = []; this.bobber = null; this.action = null;
+    this.hidden.clear(); this.swaps = {}; this.bars = {}; this.particles.length = 0; this.floaters.length = 0; this.bobber = null; this.action = null;
+    for (let i = 0; i < this.drawPool.length; i++) { const d = this.drawPool[i]; d.o = null; d.a = null; d.f = null; }
+    for (let i = 0; i < this.drawScratch.length; i++) this.drawScratch[i] = this.drawPool[i];
     this.buildGrid();
     const [sx, sy] = at ?? sc.spawn;
     this.player.x = sx; this.player.y = sy; this.player.path = []; this.player.dir = face ?? "down"; this.player.moving = false;
@@ -137,7 +224,7 @@ export class CityEngine {
       name: n.name, sheet: this.folkSheets[n.sheet], x: n.route[0][0], y: n.route[0][1], dir: n.face ?? "down", moving: false, id: n.id, homeFace: n.face,
       anim: i * 0.37, path: [], route: n.route, routeIdx: 0, idle: (i % 3) * 0.8, idleFor: n.idle ?? 1.6,
     }));
-    this.lastHud = ""; this.computeZoom();
+    this.lastHud = ""; this.lastHudScene = ""; this.computeZoom();
   }
 
   // ---------------------------------------------------------------- dynamic objects
@@ -156,8 +243,19 @@ export class CityEngine {
   }
   buildGrid() {
     this.gw = Math.ceil(this.scene.width / CELL); this.gh = Math.ceil(this.scene.height / CELL);
-    this.grid = new Uint8Array(this.gw * this.gh);
+    const N = this.gw * this.gh;
+    this.grid = new Uint8Array(N);
     for (let j = 0; j < this.gh; j++) for (let i = 0; i < this.gw; i++) this.grid[j * this.gw + i] = this.hits(i * CELL + CELL / 2, j * CELL + CELL / 2 + 3) ? 1 : 0;
+    if (N > this.pfN) {
+      this.pfN = N;
+      this.pfStamp = 0;
+      this.pfSeen = new Uint32Array(N);
+      this.pfClosed = new Uint32Array(N);
+      this.pfGs = new Float32Array(N);
+      this.pfFrom = new Int32Array(N);
+      this.pfF = new Float32Array(N);
+      this.pfHeap = new Int32Array(N * 2 + 16);
+    }
   }
   nearestFree(ci: number, cj: number): [number, number] | null {
     for (let r = 0; r < 14; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
@@ -171,28 +269,77 @@ export class CityEngine {
     const s = this.nearestFree(Math.floor(x0 / CELL), Math.floor(y0 / CELL));
     const g = this.nearestFree(Math.floor(x1 / CELL), Math.floor(y1 / CELL));
     if (!s || !g) return [];
-    const W = this.gw, N = W * this.gh, start = s[1] * W + s[0], goal = g[1] * W + g[0];
-    const gs = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N), f = new Float32Array(N).fill(Infinity);
-    const heap: number[] = [start]; gs[start] = 0; f[start] = 0;
-    const push = (k: number) => { heap.push(k); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (f[heap[p]] <= f[heap[i]]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-    const pop = () => { const top = heap[0], last = heap.pop()!; if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && f[heap[l]] < f[heap[m]]) m = l; if (r < heap.length && f[heap[r]] < f[heap[m]]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
-    const hh = (k: number) => { const dx = Math.abs((k % W) - g[0]), dy = Math.abs(Math.floor(k / W) - g[1]); return Math.max(dx, dy) + 0.414 * Math.min(dx, dy); };
+    const W = this.gw, H = this.gh, start = s[1] * W + s[0], goal = g[1] * W + g[0];
+    this.pfStamp++;
+    if (this.pfStamp === 0xffffffff) {
+      this.pfSeen.fill(0);
+      this.pfClosed.fill(0);
+      this.pfStamp = 1;
+    }
+    const stamp = this.pfStamp;
+    const gs = this.pfGs, from = this.pfFrom, seen = this.pfSeen, closed = this.pfClosed, f = this.pfF, grid = this.grid;
+    let heap = this.pfHeap, heapLen = 0;
+    seen[start] = stamp; gs[start] = 0; from[start] = -1; f[start] = 0;
+    heap[heapLen++] = start;
+    const gx = g[0], gy = g[1];
     let it = 0;
-    while (heap.length && it++ < 60000) {
-      const cur = pop();
+    while (heapLen > 0 && it++ < 60000) {
+      const cur = heap[0];
+      heapLen--;
+      if (heapLen > 0) {
+        heap[0] = heap[heapLen];
+        let i = 0;
+        for (;;) {
+          const l = (i << 1) + 1, r = l + 1;
+          let m = i;
+          if (l < heapLen && f[heap[l]] < f[heap[m]]) m = l;
+          if (r < heapLen && f[heap[r]] < f[heap[m]]) m = r;
+          if (m === i) break;
+          const tmp = heap[m]; heap[m] = heap[i]; heap[i] = tmp;
+          i = m;
+        }
+      }
       if (cur === goal) break;
-      if (closed[cur]) continue; closed[cur] = 1;
-      const ci = cur % W, cj = Math.floor(cur / W);
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        if (!di && !dj) continue;
-        const ni = ci + di, nj = cj + dj; if (ni < 0 || nj < 0 || ni >= W || nj >= this.gh) continue;
-        const nk = nj * W + ni; if (this.grid[nk] || closed[nk]) continue;
-        if (di && dj && (this.grid[cj * W + ni] || this.grid[nj * W + ci])) continue;
-        const ng = gs[cur] + (di && dj ? 1.414 : 1);
-        if (ng < gs[nk]) { gs[nk] = ng; from[nk] = cur; f[nk] = ng + hh(nk); push(nk); }
+      if (closed[cur] === stamp) continue;
+      closed[cur] = stamp;
+      const ci = cur % W, cj = (cur / W) | 0;
+      const curG = gs[cur];
+      for (let dj = -1; dj <= 1; dj++) {
+        const nj = cj + dj;
+        if (nj < 0 || nj >= H) continue;
+        const row = nj * W;
+        for (let di = -1; di <= 1; di++) {
+          if (!di && !dj) continue;
+          const ni = ci + di;
+          if (ni < 0 || ni >= W) continue;
+          const nk = row + ni;
+          if (grid[nk] || closed[nk] === stamp) continue;
+          if (di && dj && (grid[cj * W + ni] || grid[row + ci])) continue;
+          const ng = curG + (di && dj ? 1.414 : 1);
+          if (seen[nk] !== stamp || ng < gs[nk]) {
+            seen[nk] = stamp; gs[nk] = ng; from[nk] = cur;
+            const dx = ni > gx ? ni - gx : gx - ni;
+            const dy = nj > gy ? nj - gy : gy - nj;
+            f[nk] = ng + (dx > dy ? dx + 0.414 * dy : dy + 0.414 * dx);
+            if (heapLen === heap.length) {
+              const grown = new Int32Array(heap.length * 2);
+              grown.set(heap);
+              heap = grown;
+              this.pfHeap = grown;
+            }
+            let idx = heapLen++;
+            heap[idx] = nk;
+            while (idx > 0) {
+              const par = (idx - 1) >> 1;
+              if (f[heap[par]] <= f[heap[idx]]) break;
+              const tmp = heap[par]; heap[par] = heap[idx]; heap[idx] = tmp;
+              idx = par;
+            }
+          }
+        }
       }
     }
-    if (from[goal] === -1 && goal !== start) return [];
+    if ((seen[goal] !== stamp || from[goal] === -1) && goal !== start) return [];
     const pts: [number, number][] = [];
     for (let k = goal; k !== -1 && k !== start; k = from[k]) pts.push([(k % W) * CELL + CELL / 2, Math.floor(k / W) * CELL + CELL / 2 + 3]);
     pts.reverse();
@@ -216,7 +363,7 @@ export class CityEngine {
 
   // ---------------------------------------------------------------- input
   setStick(x: number, y: number) {
-    this.stick = { x, y };
+    this.stick.x = x; this.stick.y = y;
     if ((x || y) && this.player) { this.player.path = []; this.pendingInteract = null; this.marker = null; }
   }
   key(code: string, down: boolean) { if (down) this.keys.add(code); else this.keys.delete(code); if (down && this.dirKeys()) { this.player.path = []; this.pendingInteract = null; this.marker = null; } }
@@ -249,18 +396,31 @@ export class CityEngine {
   interact() { if (this.prompt && !this.action) this.opts.onInteract(this.prompt); }
 
   // ---------------------------------------------------------------- effects
+  private spawnParticle(x: number, y: number, vx: number, vy: number, g: number, max: number, c: string, s: number, kind: "px" | "spark" | "ring") {
+    const q = this.particlePool.pop();
+    if (q) {
+      q.x = x; q.y = y; q.vx = vx; q.vy = vy; q.g = g; q.life = 0; q.max = max; q.c = c; q.s = s; q.kind = kind;
+      this.particles.push(q);
+    } else {
+      this.particles.push({ x, y, vx, vy, g, life: 0, max, c, s, kind });
+    }
+  }
   shake(mag = 3, t = 0.18) { this.shakeMag = Math.max(this.shakeMag, mag); this.shakeT = Math.max(this.shakeT, t); }
   burst(x: number, y: number, kind: "spark" | "crystal" | "splash" | "dust" | "leaf" | "gold", n = 12) {
-    const cols: Record<string, string[]> = {
-      spark: ["#fff6c8", "#ffd35a", "#ff9a3c"], crystal: ["#d4fcff", "#72e6f4", "#b48cff", "#ffffff"], splash: ["#d6f6ff", "#8ae0f6", "#ffffff"],
-      dust: ["#c9b08a", "#a58a62", "#e2d3b4"], leaf: ["#86d356", "#56b23f", "#f2d062"], gold: ["#fff0a0", "#f6c548", "#ffffff"],
-    };
+    const pal = BURST_COLS[kind];
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, sp = (kind === "splash" ? 40 : 30) + Math.random() * 50;
-      this.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.6 - (kind === "splash" ? 60 : 30), g: kind === "crystal" || kind === "gold" ? 60 : 160,
-        life: 0, max: 0.45 + Math.random() * 0.5, c: cols[kind][i % cols[kind].length], s: kind === "dust" ? 2 : Math.random() < 0.3 ? 2 : 1, kind: kind === "crystal" || kind === "gold" ? "spark" : "px" });
+      this.spawnParticle(
+        x, y,
+        Math.cos(a) * sp, Math.sin(a) * sp * 0.6 - (kind === "splash" ? 60 : 30),
+        kind === "crystal" || kind === "gold" ? 60 : 160,
+        0.45 + Math.random() * 0.5,
+        pal[i % pal.length],
+        kind === "dust" ? 2 : Math.random() < 0.3 ? 2 : 1,
+        kind === "crystal" || kind === "gold" ? "spark" : "px",
+      );
     }
-    if (kind === "splash") this.particles.push({ x, y, vx: 0, vy: 0, g: 0, life: 0, max: 0.7, c: "#ffffff", s: 1, kind: "ring" });
+    if (kind === "splash") this.spawnParticle(x, y, 0, 0, 0, 0.7, "#ffffff", 1, "ring");
   }
   float(x: number, y: number, text: string, c = "#fff6c8") { this.floaters.push({ x, y, t: 0, text, c }); }
   hpBar(id: string, x: number, y: number, v: number) { this.bars[id] = { x, y, v, t: 0 }; }
@@ -278,7 +438,34 @@ export class CityEngine {
   skipCine() { if (!this.cine) return; const last = this.cine.pts[this.cine.pts.length - 1]; if (last) { this.player.x = last[0]; this.player.y = last[1]; } this.cine = null; this.player.moving = false; }
 
   // ---------------------------------------------------------------- camera
-  resize(w: number, h: number, dpr = 1) { this.dpr = dpr; this.vw = w; this.vh = h; this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr); if (this.scene) this.computeZoom(); }
+  private updateFonts() {
+    const D = this.dpr;
+    const tf = "700 " + Math.round(10 * D) + "px ui-sans-serif, system-ui, sans-serif";
+    if (tf !== this.tagFont) {
+      this.tagFont = tf;
+      this.nameWidthFont = tf;
+      this.nameWidths.clear();
+    }
+    this.floaterFont = "800 " + Math.round(12 * D) + "px ui-sans-serif, system-ui, sans-serif";
+  }
+  resize(w: number, h: number, dpr = 1) {
+    const safeW = Math.max(1, w), safeH = Math.max(1, h);
+    const budgetDpr = Math.sqrt(MAX_BACKING_PIXELS / (safeW * safeH));
+    const effDpr = Math.max(0.25, Math.min(MAX_DPR, dpr || 1, budgetDpr));
+    let cw = w > 0 ? Math.max(1, Math.round(w * effDpr)) : 0;
+    let ch = h > 0 ? Math.max(1, Math.round(h * effDpr)) : 0;
+    if (cw * ch > MAX_BACKING_PIXELS) {
+      cw = Math.max(1, Math.floor(w * effDpr));
+      ch = Math.max(1, Math.floor(h * effDpr));
+    }
+    this.dpr = effDpr; this.vw = w; this.vh = h;
+    if (this.canvas.width !== cw || this.canvas.height !== ch) {
+      this.canvas.width = cw;
+      this.canvas.height = ch;
+    }
+    this.updateFonts();
+    if (this.scene) this.computeZoom();
+  }
   baseZoom() {
     const sc = this.scene;
     const target = sc?.view ?? 560;
@@ -362,8 +549,17 @@ export class CityEngine {
         this.trailT -= 0.022; const k = this.charK();
         const back = p.dir === "left" ? 1 : p.dir === "right" ? -1 : 0, up = p.dir === "up" ? 1 : p.dir === "down" ? -1 : 0;
         const gold = Math.random() < 0.55;
-        this.particles.push({ x: p.x + back * 8 * k + (Math.random() - 0.5) * 10 * k, y: p.y - 2 + up * 4 * k, vx: back * (20 + Math.random() * 30) + (Math.random() - 0.5) * 20, vy: -10 - Math.random() * 25, g: 60, life: 0, max: 0.5 + Math.random() * 0.35,
-          c: gold ? (Math.random() < 0.5 ? "#ffe58a" : "#f4c84b") : "rgba(230,214,176,0.9)", s: gold ? Math.max(3, Math.round(1.6 * k)) : Math.max(4, Math.round(2 * k)), kind: gold ? "spark" : "px" });
+        this.spawnParticle(
+          p.x + back * 8 * k + (Math.random() - 0.5) * 10 * k,
+          p.y - 2 + up * 4 * k,
+          back * (20 + Math.random() * 30) + (Math.random() - 0.5) * 20,
+          -10 - Math.random() * 25,
+          60,
+          0.5 + Math.random() * 0.35,
+          gold ? (Math.random() < 0.5 ? "#ffe58a" : "#f4c84b") : "rgba(230,214,176,0.9)",
+          gold ? Math.max(3, Math.round(1.6 * k)) : Math.max(4, Math.round(2 * k)),
+          gold ? "spark" : "px",
+        );
       }
     }
 
@@ -387,21 +583,49 @@ export class CityEngine {
     if (!this.action) for (const it of sc.interact) {
       if (p.x >= it.x - 4 && p.x <= it.x + it.w + 4 && p.y >= it.y - 4 && p.y <= it.y + it.h + 6) { this.prompt = it; break; }
     }
-    for (const q of this.particles) { q.life += dt; q.vy += q.g * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.96; }
-    this.particles = this.particles.filter((q) => q.life < q.max);
-    for (const f of this.floaters) f.t += dt;
-    this.floaters = this.floaters.filter((f) => f.t < 1.4);
-    for (const key of Object.keys(this.bars)) { this.bars[key].t += dt; if (this.bars[key].t > 2.2) delete this.bars[key]; }
+    let pw = 0;
+    for (let i = 0; i < this.particles.length; i++) {
+      const q = this.particles[i];
+      q.life += dt;
+      if (q.life < q.max) {
+        q.vy += q.g * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.96;
+        this.particles[pw++] = q;
+      } else if (this.particlePool.length < 256) {
+        this.particlePool.push(q);
+      }
+    }
+    this.particles.length = pw;
+    let fw = 0;
+    for (let i = 0; i < this.floaters.length; i++) {
+      const f = this.floaters[i];
+      f.t += dt;
+      if (f.t < 1.4) this.floaters[fw++] = f;
+    }
+    this.floaters.length = fw;
+    for (const key in this.bars) {
+      const b = this.bars[key];
+      b.t += dt;
+      if (b.t > 2.2) delete this.bars[key];
+    }
     if (this.shakeT > 0) this.shakeT -= dt;
-    if (this.focusT < 1) this.focusT = Math.min(1, this.focusT + dt * 3.2);
-    const ease = 1 - Math.pow(1 - this.focusT, 3);
-    this.focusMul = this.focusFrom + (this.focusTo - this.focusFrom) * ease;
-    this.computeZoom();
+    if (this.focusT < 1) {
+      this.focusT = Math.min(1, this.focusT + dt * 3.2);
+      const ease = 1 - Math.pow(1 - this.focusT, 3);
+      this.focusMul = this.focusFrom + (this.focusTo - this.focusFrom) * ease;
+      this.computeZoom();
+    }
 
-    const zone = sc.zones.find((z) => p.x >= z.x && p.x < z.x + z.w && p.y >= z.y && p.y < z.y + z.h)?.name ?? sc.city;
-    const hud: HudState = { scene: sc.id, zone, tileX: Math.floor(p.x / 32), tileY: Math.floor(p.y / 32), prompt: this.prompt };
-    const key = hud.scene + hud.zone + hud.tileX + "," + hud.tileY + (hud.prompt?.id ?? "");
-    if (key !== this.lastHud) { this.lastHud = key; this.opts.onHud(hud); }
+    let zone = sc.city;
+    for (let i = 0; i < sc.zones.length; i++) {
+      const z = sc.zones[i];
+      if (p.x >= z.x && p.x < z.x + z.w && p.y >= z.y && p.y < z.y + z.h) { zone = z.name; break; }
+    }
+    const tx = Math.floor(p.x / 32), ty = Math.floor(p.y / 32), pid = this.prompt ? this.prompt.id : "";
+    if (sc.id !== this.lastHudScene || zone !== this.lastHudZone || tx !== this.lastHudTx || ty !== this.lastHudTy || pid !== this.lastHudPromptId) {
+      this.lastHudScene = sc.id; this.lastHudZone = zone; this.lastHudTx = tx; this.lastHudTy = ty; this.lastHudPromptId = pid;
+      this.lastHud = sc.id + zone + tx + "," + ty + pid;
+      this.opts.onHud({ scene: sc.id, zone, tileX: tx, tileY: ty, prompt: this.prompt });
+    }
   }
   faceToward(it: Interact) {
     const p = this.player, cx = it.x + it.w / 2, cy = it.y + it.h / 2;
@@ -414,6 +638,59 @@ export class CityEngine {
   frameOf(a: Actor) { return a.moving ? Math.floor(a.anim) % 4 : 1; }
   /** actors are drawn larger in rooms whose art is painted at a closer scale (house interiors) */
   charK() { return this.scene?.charScale ?? 1; }
+  private pushDraw(y: number, kind: 0 | 1 | 2, o: MapObject | null, a: Actor | null, f: FountainFx | null, front: boolean) {
+    const idx = this.drawCount++;
+    let item = this.drawPool[idx];
+    if (!item) {
+      item = { y, kind, o, a, f, front };
+      this.drawPool[idx] = item;
+      this.drawScratch[idx] = item;
+    } else {
+      item.y = y; item.kind = kind; item.o = o; item.a = a; item.f = f; item.front = front;
+    }
+  }
+  private getGlowSprite(kind: string): HTMLCanvasElement {
+    const key = kind === "crystal" || kind === "violet" || kind === "forge" ? kind : "warm";
+    let cv = this.glowSprites[key];
+    if (cv) return cv;
+    cv = document.createElement("canvas");
+    cv.width = GLOW_SIZE;
+    cv.height = GLOW_SIZE;
+    const gctx = cv.getContext("2d");
+    if (gctx) {
+      const half = GLOW_SIZE * 0.5;
+      const col = LIGHT_RGB[key];
+      const gr = gctx.createRadialGradient(half, half, 0, half, half, half);
+      gr.addColorStop(0, "rgba(" + col + ",1)");
+      gr.addColorStop(1, "rgba(" + col + ",0)");
+      gctx.fillStyle = gr;
+      gctx.fillRect(0, 0, GLOW_SIZE, GLOW_SIZE);
+    }
+    this.glowSprites[key] = cv;
+    return cv;
+  }
+  private measureName(name: string): number {
+    if (this.nameWidthFont !== this.tagFont) {
+      this.nameWidthFont = this.tagFont;
+      this.nameWidths.clear();
+    }
+    let w = this.nameWidths.get(name);
+    if (w === undefined) {
+      w = this.ctx.measureText(name).width;
+      this.nameWidths.set(name, w);
+    }
+    return w;
+  }
+  private drawNameTag(a: Actor, Z: number, D: number, cw: number, ch: number, k0: number) {
+    const c = this.ctx;
+    const sx = Math.round((a.x - this.camX) * Z), sy = Math.round((a.y - 54 * k0 - this.camY) * Z) - Math.round(6 * D);
+    if (sx < -60 * D || sy < -20 * D || sx > cw + 60 * D || sy > ch + 20 * D) return;
+    const w = this.measureName(a.name) + 10 * D, hgt = 15 * D;
+    c.fillStyle = a.isPlayer ? "rgba(20,60,72,0.82)" : a.id ? "rgba(36,26,64,0.82)" : "rgba(20,18,36,0.62)";
+    this.round(sx - w / 2, sy - hgt / 2, w, hgt, 4 * D); c.fill();
+    if (a.id || a.isPlayer) { c.strokeStyle = a.isPlayer ? "#72e6f4" : "#f6c548"; c.lineWidth = D; c.stroke(); }
+    c.fillStyle = "#ffffff"; c.fillText(a.name, sx, sy + D * 0.5);
+  }
   drawActor(a: Actor) {
     const c = this.ctx, x = Math.round(a.x), y = Math.round(a.y), k0 = this.charK();
     const legacy = !isV8Sheet(a.sheet);
@@ -423,10 +700,14 @@ export class CityEngine {
     c.beginPath(); c.ellipse(x + 1, y - 1, 10 * k, 4 * k, 0, 0, Math.PI * 2); c.fill();
     if (a.isPlayer && this.skating) {
       const pulse = 0.55 + Math.sin(this.t * 10) * 0.25;
-      c.fillStyle = "rgba(255,214,90," + (pulse * 0.35).toFixed(2) + ")";
+      const prevAlpha = c.globalAlpha;
+      c.fillStyle = "#ffd65a";
+      c.globalAlpha = prevAlpha * pulse * 0.35;
       c.beginPath(); c.ellipse(x + 1, y - 1, 15 * k, 6 * k, 0, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = "rgba(255,206,80," + Math.min(1, pulse + 0.2).toFixed(2) + ")"; c.lineWidth = Math.max(2, 1.5 * k);
+      c.strokeStyle = "#ffce50"; c.lineWidth = Math.max(2, 1.5 * k);
+      c.globalAlpha = prevAlpha * Math.min(1, pulse + 0.2);
       c.beginPath(); c.ellipse(x + 1, y - 1, 15 * k, 6 * k, 0, 0, Math.PI * 2); c.stroke();
+      c.globalAlpha = prevAlpha;
     }
     if (a.isPlayer && this.action) {
       const sh = this.actionSheets[this.action.kind];
@@ -440,7 +721,7 @@ export class CityEngine {
   }
   render() {
     const c = this.ctx, Z = this.zoom * this.dpr, cw = this.canvas.width, ch = this.canvas.height, sc = this.scene, p = this.player;
-    const vw = cw / Z, vh = ch / Z;
+    const vw = cw / Z, vh = ch / Z, k0 = this.charK();
     let fx = p.x, fy = p.y - 24;
     const fb = Math.max(0, Math.min(1, this.focusMul - 1));
     if (fb > 0) { fx = p.x + (this.focusPt.x - p.x) * fb; fy = p.y - 24 + (this.focusPt.y - (p.y - 24)) * fb; }
@@ -450,21 +731,40 @@ export class CityEngine {
     if (this.shakeT > 0) { cx += (Math.random() - 0.5) * this.shakeMag * 2 / this.zoom; cy += (Math.random() - 0.5) * this.shakeMag * 2 / this.zoom; }
     this.camX = this.shakeT > 0 || vw >= sc.width ? Math.round(cx * Z) / Z : Math.max(0, Math.min(sc.width - vw, Math.floor(cx * Z) / Z));
     this.camY = this.shakeT > 0 || vh >= sc.height ? Math.round(cy * Z) / Z : Math.max(0, Math.min(sc.height - vh, Math.floor(cy * Z) / Z));
+    const viewL = this.camX, viewR = this.camX + vw, viewT = this.camY, viewB = this.camY + vh;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.imageSmoothingEnabled = false;
     c.fillStyle = sc.bg ?? "#2a2539"; c.fillRect(0, 0, cw, ch);
     c.setTransform(Z, 0, 0, Z, -Math.round(this.camX * Z), -Math.round(this.camY * Z));
-    c.drawImage(this.ground, 0, 0, sc.width, sc.height);
+    const g = this.ground;
+    if (g.naturalWidth === sc.width && g.naturalHeight === sc.height) {
+      const sx0 = Math.max(0, Math.floor(viewL) - 1), sy0 = Math.max(0, Math.floor(viewT) - 1);
+      const sx1 = Math.min(sc.width, Math.ceil(viewR) + 1), sy1 = Math.min(sc.height, Math.ceil(viewB) + 1);
+      const sw = sx1 - sx0, sh = sy1 - sy0;
+      if (sw > 0 && sh > 0) c.drawImage(g, sx0, sy0, sw, sh, sx0, sy0, sw, sh);
+    } else {
+      c.drawImage(g, 0, 0, sc.width, sc.height);
+    }
 
-    // water shimmer
-    for (const [wx, wy, ww, wh] of sc.water) {
-      const n = Math.max(8, Math.floor((ww * wh) / 900));
-      for (let i = 0; i < n; i++) {
-        const ph = (this.t * 0.8 + i * 0.618) % 1, a = Math.sin(ph * Math.PI), cyc = Math.floor(this.t * 0.8 + i * 0.618);
-        const u = (i * 0.381966 + cyc * 0.137) % 1, v = (i * 0.7236 + cyc * 0.291) % 1;
-        c.fillStyle = "rgba(255,255,255," + (0.8 * a).toFixed(2) + ")";
-        c.fillRect(Math.round(wx + 4 + u * (ww - 8)), Math.round(wy + 4 + v * (wh - 8)), a > 0.6 ? 3 : 2, 1);
+    // water shimmer (culled + zero string allocation)
+    if (sc.water.length > 0) {
+      c.fillStyle = "#ffffff";
+      for (let wi = 0; wi < sc.water.length; wi++) {
+        const wrect = sc.water[wi];
+        const wx = wrect[0], wy = wrect[1], ww = wrect[2], wh = wrect[3];
+        if (wx + ww < viewL || wx > viewR || wy + wh < viewT || wy > viewB) continue;
+        const n = Math.max(8, Math.floor((ww * wh) / 900));
+        for (let i = 0; i < n; i++) {
+          const base = this.t * 0.8 + i * 0.618;
+          const cyc = Math.floor(base), ph = base - cyc, a = Math.sin(ph * Math.PI);
+          const u = (i * 0.381966 + cyc * 0.137) % 1, v = (i * 0.7236 + cyc * 0.291) % 1;
+          const rx = Math.round(wx + 4 + u * (ww - 8)), ry = Math.round(wy + 4 + v * (wh - 8));
+          if (rx < viewL - 4 || rx > viewR + 4 || ry < viewT - 4 || ry > viewB + 4) continue;
+          c.globalAlpha = 0.8 * a;
+          c.fillRect(rx, ry, a > 0.6 ? 3 : 2, 1);
+        }
       }
+      c.globalAlpha = 1;
     }
     if (this.marker) {
       this.marker.t += 1 / 60; const r = 5 + Math.sin(this.marker.t * 8) * 1.5;
@@ -476,25 +776,51 @@ export class CityEngine {
       const b = this.bobber; b.t += 1 / 60;
       const dip = b.bite ? (Math.floor(this.t * 10) % 2) * 2 : Math.round(Math.sin(this.t * 3));
       c.strokeStyle = "rgba(255,255,255,0.55)"; c.beginPath(); c.moveTo(Math.round(p.x + (p.dir === "left" ? -20 : p.dir === "right" ? 20 : 6)), Math.round(p.y - 46)); c.lineTo(b.x, b.y - 3 + dip); c.stroke();
-      c.strokeStyle = "rgba(255,255,255," + (0.5 + 0.3 * Math.sin(this.t * 4)).toFixed(2) + ")";
+      c.strokeStyle = "#ffffff"; c.globalAlpha = 0.5 + 0.3 * Math.sin(this.t * 4);
       c.beginPath(); c.ellipse(b.x, b.y + 1, 6 + (b.t * 4) % 4, 2 + ((b.t * 4) % 4) / 2, 0, 0, Math.PI * 2); c.stroke();
+      c.globalAlpha = 1;
       c.fillStyle = "#20182e"; c.fillRect(b.x - 3, b.y - 6 + dip, 6, 7);
       c.fillStyle = "#e84e42"; c.fillRect(b.x - 2, b.y - 5 + dip, 4, 3);
       c.fillStyle = "#ffffff"; c.fillRect(b.x - 2, b.y - 2 + dip, 4, 2);
     }
 
     if (this.worldHook) { c.save(); this.worldHook(c, this); c.restore(); }
-    // y-sorted world
-    const L = this.camX - 620, R = this.camX + vw + 620, T = this.camY - 60, B = this.camY + vh + 520;
-    type D = { y: number; o?: MapObject; a?: Actor; f?: FountainFx; front?: boolean };
-    const list: D[] = [];
-    for (const o of sc.objects) if (o.x > L && o.x < R && o.y > T && o.y < B && !(o.id && this.hidden.has(o.id))) list.push({ y: o.sort, o });
-    for (const a of [...this.npcs, p]) list.push({ y: a.y, a });
-    for (const f of sc.fx ?? []) if (f.x > L && f.x < R && f.y > T && f.y < B) { list.push({ y: f.sort - 0.5, f, front: false }); list.push({ y: f.sort + 0.5, f, front: true }); }
-    list.sort((u, v) => u.y - v.y);
-    for (const d of list) {
-      if (d.o) {
-        const o = d.o;
+    // y-sorted world (tight viewport culling + pooled draw entries + zero-alloc stable sort)
+    this.drawCount = 0;
+    const objs = sc.objects;
+    for (let i = 0; i < objs.length; i++) {
+      const o = objs[i];
+      if (o.id && this.hidden.has(o.id)) continue;
+      const s = sc.sprites[(o.id && this.swaps[o.id]) || o.s] ?? sc.sprites[o.s];
+      if (s) {
+        const ox = o.x - s.ax, oy = o.y - s.ay;
+        if (ox + s.w + 2 < viewL || ox - 2 > viewR || oy + s.h < viewT || oy > viewB) continue;
+      } else if (o.x < viewL - 256 || o.x > viewR + 256 || o.y < viewT - 60 || o.y > viewB + 256) continue;
+      this.pushDraw(o.sort, 0, o, null, null, false);
+    }
+    const aMarginX = 48 * k0;
+    const aMinX = viewL - aMarginX, aMaxX = viewR + aMarginX;
+    const aMinY = viewT - 12 * k0, aMaxY = viewB + 72 * k0;
+    const npcs = this.npcs;
+    for (let i = 0; i < npcs.length; i++) {
+      const a = npcs[i];
+      if (a.x >= aMinX && a.x <= aMaxX && a.y >= aMinY && a.y <= aMaxY) this.pushDraw(a.y, 1, null, a, null, false);
+    }
+    if (p.x >= aMinX && p.x <= aMaxX && p.y >= aMinY && p.y <= aMaxY) this.pushDraw(p.y, 1, null, p, null, false);
+    const fxList = sc.fx;
+    if (fxList) {
+      for (let i = 0; i < fxList.length; i++) {
+        const f = fxList[i];
+        if (f.x + f.rx + 24 < viewL || f.x - f.rx - 24 > viewR || f.y + f.ry + 24 < viewT || f.top - 40 > viewB) continue;
+        this.pushDraw(f.sort - 0.5, 2, null, null, f, false);
+        this.pushDraw(f.sort + 0.5, 2, null, null, f, true);
+      }
+    }
+    sortDrawItems(this.drawPool, this.drawScratch, this.drawCount);
+    for (let i = 0; i < this.drawCount; i++) {
+      const d = this.drawPool[i];
+      if (d.kind === 0) {
+        const o = d.o!;
         let name = (o.id && this.swaps[o.id]) || o.s;
         if (o.fr && !(o.id && this.swaps[o.id])) name = o.s + "_" + (Math.floor(this.t * (o.fps ?? 8) + o.x * 0.013) % o.fr);
         const s = sc.sprites[name] ?? sc.sprites[o.s]; const im = this.sprites[name] ?? this.sprites[o.s];
@@ -506,84 +832,118 @@ export class CityEngine {
           c.drawImage(im, 0, o.sw, s.w, s.h - o.sw, X, Y + o.sw, s.w, s.h - o.sw);
           c.drawImage(im, 0, 0, s.w, o.sw, X + dx, Y, s.w, o.sw);
         } else c.drawImage(im, X, Y);
+      } else if (d.kind === 2) {
+        this.drawFountain(d.f!, d.front);
+      } else {
+        this.drawActor(d.a!);
       }
-      else if (d.f) this.drawFountain(d.f, !!d.front);
-      else if (d.a) this.drawActor(d.a);
     }
     this.drawAmbient(vw, vh);
     // player silhouette when hidden behind tall sprites
-    c.globalAlpha = 0.3;
-    for (const o of sc.objects) {
-      if (o.sort <= p.y || (o.id && this.hidden.has(o.id))) continue;
-      const s = sc.sprites[o.s]; const ox = o.x - s.ax, oy = o.y - s.ay;
-      if (p.x > ox + 8 && p.x < ox + s.w - 8 && p.y - 46 * this.charK() > oy && p.y - 10 < o.y && o.sort - p.y < 200) { this.drawActor(p); break; }
-    }
-    c.globalAlpha = 1;
-    // particles
-    for (const q of this.particles) {
-      const a = 1 - q.life / q.max;
-      if (q.kind === "ring") { c.strokeStyle = "rgba(255,255,255," + a.toFixed(2) + ")"; c.beginPath(); c.ellipse(q.x, q.y, 4 + q.life * 30, 2 + q.life * 12, 0, 0, Math.PI * 2); c.stroke(); continue; }
-      c.globalAlpha = Math.min(1, a * 1.4); c.fillStyle = q.c;
-      if (q.kind === "spark") { c.fillRect(Math.round(q.x), Math.round(q.y) - 1, 1, 3); c.fillRect(Math.round(q.x) - 1, Math.round(q.y), 3, 1); }
-      else c.fillRect(Math.round(q.x), Math.round(q.y), q.s, q.s);
-    }
-    c.globalAlpha = 1;
-    // ambient crystal glints near crystal lights
-    for (const [lx, ly, r, kind] of sc.lights) {
-      if (kind !== "crystal") continue;
-      for (let i = 0; i < 3; i++) {
-        const ph = (this.t * 0.7 + i * 0.33 + lx * 0.001) % 1, a = Math.sin(ph * Math.PI);
-        const gx = Math.round(lx + Math.sin(i * 2.1 + Math.floor(this.t * 0.7 + i * 0.33)) * r * 0.5), gy = Math.round(ly + Math.cos(i * 1.7 + Math.floor(this.t * 0.7 + i * 0.33)) * r * 0.35);
-        c.fillStyle = "rgba(255,255,255," + a.toFixed(2) + ")"; c.fillRect(gx, gy - 1, 1, 3); c.fillRect(gx - 1, gy, 3, 1);
+    if (objs.length > 0) {
+      c.globalAlpha = 0.3;
+      for (let i = 0; i < objs.length; i++) {
+        const o = objs[i];
+        if (o.sort <= p.y || (o.id && this.hidden.has(o.id))) continue;
+        const s = sc.sprites[o.s]; const ox = o.x - s.ax, oy = o.y - s.ay;
+        if (p.x > ox + 8 && p.x < ox + s.w - 8 && p.y - 46 * k0 > oy && p.y - 10 < o.y && o.sort - p.y < 200) { this.drawActor(p); break; }
       }
+      c.globalAlpha = 1;
+    }
+    // particles (culled + zero string allocation)
+    if (this.particles.length > 0) {
+      for (let i = 0; i < this.particles.length; i++) {
+        const q = this.particles[i];
+        const pad = q.kind === "ring" ? 4 + q.life * 30 + 2 : q.s + 4;
+        if (q.x + pad < viewL || q.x - pad > viewR || q.y + pad < viewT || q.y - pad > viewB) continue;
+        const a = 1 - q.life / q.max;
+        if (q.kind === "ring") {
+          c.globalAlpha = Math.max(0, a); c.strokeStyle = "#ffffff";
+          c.beginPath(); c.ellipse(q.x, q.y, 4 + q.life * 30, 2 + q.life * 12, 0, 0, Math.PI * 2); c.stroke();
+          continue;
+        }
+        c.globalAlpha = Math.min(1, a * 1.4); c.fillStyle = q.c;
+        const qx = Math.round(q.x), qy = Math.round(q.y);
+        if (q.kind === "spark") { c.fillRect(qx, qy - 1, 1, 3); c.fillRect(qx - 1, qy, 3, 1); }
+        else c.fillRect(qx, qy, q.s, q.s);
+      }
+      c.globalAlpha = 1;
+    }
+    // ambient crystal glints near crystal lights (culled + zero string allocation)
+    if (sc.lights.length > 0) {
+      let glintOn = false;
+      for (let li = 0; li < sc.lights.length; li++) {
+        const l = sc.lights[li];
+        if (l[3] !== "crystal") continue;
+        const lx = l[0], ly = l[1], r = l[2];
+        if (lx + r < viewL || lx - r > viewR || ly + r < viewT || ly - r > viewB) continue;
+        if (!glintOn) { c.fillStyle = "#ffffff"; glintOn = true; }
+        for (let i = 0; i < 3; i++) {
+          const base = this.t * 0.7 + i * 0.33;
+          const ph = (base + lx * 0.001) % 1, a = Math.sin(ph * Math.PI);
+          const step = Math.floor(base);
+          const gx = Math.round(lx + Math.sin(i * 2.1 + step) * r * 0.5), gy = Math.round(ly + Math.cos(i * 1.7 + step) * r * 0.35);
+          c.globalAlpha = a; c.fillRect(gx, gy - 1, 1, 3); c.fillRect(gx - 1, gy, 3, 1);
+        }
+      }
+      if (glintOn) c.globalAlpha = 1;
     }
 
-    // screen space: soft glow for crystals and forges
+    // screen space: soft glow for crystals and forges (cached offscreen radial glow sprites)
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.globalCompositeOperation = "lighter";
-    for (const [lx, ly, r, kind] of sc.lights) {
-      const sx = (lx - this.camX) * Z, sy = (ly - this.camY) * Z, rr = r * Z;
-      if (sx < -rr || sy < -rr || sx > cw + rr || sy > ch + rr) continue;
-      const fl = kind === "forge" ? 0.8 + Math.sin(this.t * 9 + lx) * 0.1 + Math.sin(this.t * 23) * 0.06 : 0.85 + Math.sin(this.t * 1.6 + ly) * 0.15;
-      const col = kind === "crystal" ? "110,236,255" : kind === "violet" ? "180,140,255" : kind === "forge" ? "255,128,48" : "255,196,112";
-      const gr = c.createRadialGradient(sx, sy, 0, sx, sy, rr);
-      gr.addColorStop(0, "rgba(" + col + "," + (0.22 * fl).toFixed(3) + ")"); gr.addColorStop(1, "rgba(" + col + ",0)");
-      c.fillStyle = gr; c.fillRect(sx - rr, sy - rr, rr * 2, rr * 2);
+    if (sc.lights.length > 0) {
+      c.globalCompositeOperation = "lighter";
+      c.imageSmoothingEnabled = true;
+      for (let li = 0; li < sc.lights.length; li++) {
+        const l = sc.lights[li];
+        const lx = l[0], ly = l[1], r = l[2], kind = l[3];
+        const sx = (lx - this.camX) * Z, sy = (ly - this.camY) * Z, rr = r * Z;
+        if (sx < -rr || sy < -rr || sx > cw + rr || sy > ch + rr) continue;
+        const fl = kind === "forge" ? 0.8 + Math.sin(this.t * 9 + lx) * 0.1 + Math.sin(this.t * 23) * 0.06 : 0.85 + Math.sin(this.t * 1.6 + ly) * 0.15;
+        c.globalAlpha = 0.22 * fl;
+        c.drawImage(this.getGlowSprite(kind), sx - rr, sy - rr, rr * 2, rr * 2);
+      }
+      c.globalAlpha = 1;
+      c.imageSmoothingEnabled = false;
+      c.globalCompositeOperation = "source-over";
     }
-    c.globalCompositeOperation = "source-over";
     if (sc.indoor || sc.id === "mine") {
-      const vg = c.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.4, cw / 2, ch / 2, Math.max(cw, ch) * 0.75);
-      vg.addColorStop(0, "rgba(16,12,30,0)"); vg.addColorStop(1, sc.id === "mine" ? "rgba(16,12,30,0.3)" : "rgba(16,12,30,0.22)");
-      c.fillStyle = vg; c.fillRect(0, 0, cw, ch);
+      if (!this.vignetteGrad || this.vigW !== cw || this.vigH !== ch || this.vigScene !== sc.id) {
+        const vg = c.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.4, cw / 2, ch / 2, Math.max(cw, ch) * 0.75);
+        vg.addColorStop(0, "rgba(16,12,30,0)"); vg.addColorStop(1, sc.id === "mine" ? "rgba(16,12,30,0.3)" : "rgba(16,12,30,0.22)");
+        this.vignetteGrad = vg; this.vigW = cw; this.vigH = ch; this.vigScene = sc.id;
+      }
+      c.fillStyle = this.vignetteGrad; c.fillRect(0, 0, cw, ch);
     }
 
     // screen space crisp text: name tags, hp bars and floaters
     const D = this.dpr;
     c.textAlign = "center"; c.textBaseline = "middle";
     if (this.tags) {
-      c.font = "700 " + Math.round(10 * D) + "px ui-sans-serif, system-ui, sans-serif";
-      for (const a of [...this.npcs, p]) {
-        const sx = Math.round((a.x - this.camX) * Z), sy = Math.round((a.y - 54 * this.charK() - this.camY) * Z) - Math.round(6 * D);
-        if (sx < -60 || sy < -20 || sx > cw + 60 || sy > ch + 20) continue;
-        const w = c.measureText(a.name).width + 10 * D, hgt = 15 * D;
-        c.fillStyle = a.isPlayer ? "rgba(20,60,72,0.82)" : a.id ? "rgba(36,26,64,0.82)" : "rgba(20,18,36,0.62)";
-        this.round(sx - w / 2, sy - hgt / 2, w, hgt, 4 * D); c.fill();
-        if (a.id || a.isPlayer) { c.strokeStyle = a.isPlayer ? "#72e6f4" : "#f6c548"; c.lineWidth = D; c.stroke(); }
-        c.fillStyle = "#ffffff"; c.fillText(a.name, sx, sy + D * 0.5);
-      }
+      c.font = this.tagFont;
+      for (let i = 0; i < npcs.length; i++) this.drawNameTag(npcs[i], Z, D, cw, ch, k0);
+      this.drawNameTag(p, Z, D, cw, ch, k0);
     }
-    for (const [, b] of Object.entries(this.bars)) {
+    for (const key in this.bars) {
+      const b = this.bars[key];
       const sx = Math.round((b.x - this.camX) * Z), sy = Math.round((b.y - this.camY) * Z), w = 34 * D, hgt = 6 * D;
+      if (sx < -w || sy < -hgt - D || sx > cw + w || sy > ch + D) continue;
       c.fillStyle = "#20182e"; c.fillRect(sx - w / 2 - D, sy - D, w + 2 * D, hgt + 2 * D);
       c.fillStyle = "#3b2f52"; c.fillRect(sx - w / 2, sy, w, hgt);
       c.fillStyle = b.v > 0.5 ? "#72e6f4" : b.v > 0.25 ? "#f6c548" : "#e84e42"; c.fillRect(sx - w / 2, sy, Math.round(w * Math.max(0, b.v)), hgt);
     }
-    c.font = "800 " + Math.round(12 * D) + "px ui-sans-serif, system-ui, sans-serif";
-    for (const f of this.floaters) {
-      const a = Math.min(1, (1.4 - f.t) * 2), sx = Math.round((f.x - this.camX) * Z), sy = Math.round((f.y - this.camY) * Z - f.t * 34 * D);
-      c.globalAlpha = a; c.fillStyle = "#20182e"; c.fillText(f.text, sx + D, sy + D); c.fillStyle = f.c; c.fillText(f.text, sx, sy);
+    if (this.floaters.length > 0) {
+      c.font = this.floaterFont;
+      for (let i = 0; i < this.floaters.length; i++) {
+        const f = this.floaters[i];
+        const sx = Math.round((f.x - this.camX) * Z), sy = Math.round((f.y - this.camY) * Z - f.t * 34 * D);
+        if (sx < -120 * D || sy < -30 * D || sx > cw + 120 * D || sy > ch + 30 * D) continue;
+        const a = Math.min(1, (1.4 - f.t) * 2);
+        c.globalAlpha = a; c.fillStyle = "#20182e"; c.fillText(f.text, sx + D, sy + D); c.fillStyle = f.c; c.fillText(f.text, sx, sy);
+      }
+      c.globalAlpha = 1;
     }
-    c.globalAlpha = 1;
+    if (this.perf) this.perf.draw(c, cw, ch, D);
   }
   /** Pixel ellipse outline drawn as single pixels so it stays crisp at any zoom. */
   pxRing(x: number, y: number, rx: number, ry: number, n: number) {
@@ -622,8 +982,9 @@ export class CityEngine {
       }
       // splash crown at the landing point
       const k = (t * 2.2 + j * 0.3) % 1;
-      c.fillStyle = "rgba(255,255,255," + (0.9 - k * 0.5).toFixed(2) + ")";
+      c.fillStyle = "#ffffff"; c.globalAlpha = 0.9 - k * 0.5;
       c.fillRect(Math.round(ex - 3), Math.round(ey - 2 - k * 3), 1, 2); c.fillRect(Math.round(ex + 3), Math.round(ey - 3 - k * 3), 1, 2); c.fillRect(Math.round(ex), Math.round(ey - 4 - k * 2), 2, 1);
+      c.globalAlpha = 1;
     }
     if (front) {
       // central plume rising from the crystal tip and falling back as glittering spray
@@ -635,38 +996,44 @@ export class CityEngine {
     }
     if (!front) return;
     // ripple rings where the jets land
+    c.fillStyle = "#ffffff";
     for (let j = 0; j < N; j++) {
       const a = (j / N) * Math.PI * 2 + 0.2, sn = Math.sin(a);
       if (sn < 0 && Math.abs(Math.cos(a)) < 0.45) continue;
       const ex = f.x + Math.cos(a) * f.rx * 0.74, ey = f.y + sn * f.ry * 0.66;
       const ph = (t * 1.1 + j * 0.37) % 1, r = 2 + Math.floor(ph * 8);
-      c.fillStyle = "rgba(255,255,255," + (0.95 * (1 - ph)).toFixed(2) + ")";
+      c.globalAlpha = 0.95 * (1 - ph);
       this.pxRing(ex, ey + 1, r, Math.max(1, r * 0.4), 10 + r * 2);
     }
+    c.globalAlpha = 1;
     // sparkles on the crystal
+    c.fillStyle = "#ffffff";
     for (let i = 0; i < 4; i++) {
       const k = Math.floor(t * 0.9 + i * 0.25), fr = Math.floor(((t * 0.9 + i * 0.25) % 1) * 12);
-      const arm = [0, 1, 2, 3, 2, 1, 0, 0, 0, 0, 0, 0][fr];
+      const arm = SPARKLE_ARMS[fr];
       if (!arm) continue;
       const gx = Math.round(f.cx0 + ((k * 7 + i * 13) % 11) / 10 * (f.cx1 - f.cx0)), gy = Math.round(f.top + 10 + ((k * 5 + i * 3) % 9) / 8 * (f.by - f.top - 26));
-      c.fillStyle = "#ffffff"; c.fillRect(gx, gy - arm, 1, arm * 2 + 1); c.fillRect(gx - arm, gy, arm * 2 + 1, 1);
+      c.fillRect(gx, gy - arm, 1, arm * 2 + 1); c.fillRect(gx - arm, gy, arm * 2 + 1, 1);
     }
   }
   /** Butterflies over the lawns and small flocks of birds crossing the view, all stateless functions of time. */
   drawAmbient(vw: number, vh: number) {
     const c = this.ctx, t = this.t, am = this.scene.ambient; if (!am) return;
-    const cols = ["#ff94b4", "#f6c548", "#72e6f4", "#b48cff", "#ffffff"];
-    (am.butterflies ?? []).forEach(([hx, hy], i) => {
-      const x = Math.round(hx + Math.sin(t * 0.6 + i * 1.3) * 38 + Math.sin(t * 1.7 + i) * 9);
-      const base = hy + Math.cos(t * 0.8 + i * 2.1) * 20, lift = 14 + Math.sin(t * 2.2 + i * 0.5) * 4, y = Math.round(base - lift);
-      if (x < this.camX - 20 || x > this.camX + vw + 20 || y < this.camY - 20 || y > this.camY + vh + 30) return;
-      c.fillStyle = "rgba(24,22,48,0.25)"; c.fillRect(x - 1, Math.round(base), 3, 1);
-      const open = Math.floor(t * 11 + i * 0.7) % 2 === 0;
-      c.fillStyle = "#20182e"; c.fillRect(x, y - 1, 1, 3);
-      c.fillStyle = cols[i % cols.length];
-      if (open) { c.fillRect(x - 2, y - 2, 2, 2); c.fillRect(x + 1, y - 2, 2, 2); c.fillRect(x - 1, y, 1, 1); c.fillRect(x + 1, y, 1, 1); }
-      else { c.fillRect(x - 1, y - 3, 1, 2); c.fillRect(x + 1, y - 3, 1, 2); }
-    });
+    const bflies = am.butterflies;
+    if (bflies) {
+      for (let i = 0; i < bflies.length; i++) {
+        const hx = bflies[i][0], hy = bflies[i][1];
+        const x = Math.round(hx + Math.sin(t * 0.6 + i * 1.3) * 38 + Math.sin(t * 1.7 + i) * 9);
+        const base = hy + Math.cos(t * 0.8 + i * 2.1) * 20, lift = 14 + Math.sin(t * 2.2 + i * 0.5) * 4, y = Math.round(base - lift);
+        if (x < this.camX - 20 || x > this.camX + vw + 20 || y < this.camY - 20 || y > this.camY + vh + 30) continue;
+        c.fillStyle = "rgba(24,22,48,0.25)"; c.fillRect(x - 1, Math.round(base), 3, 1);
+        const open = Math.floor(t * 11 + i * 0.7) % 2 === 0;
+        c.fillStyle = "#20182e"; c.fillRect(x, y - 1, 1, 3);
+        c.fillStyle = BUTTERFLY_COLS[i % BUTTERFLY_COLS.length];
+        if (open) { c.fillRect(x - 2, y - 2, 2, 2); c.fillRect(x + 1, y - 2, 2, 2); c.fillRect(x - 1, y, 1, 1); c.fillRect(x + 1, y, 1, 1); }
+        else { c.fillRect(x - 1, y - 3, 1, 2); c.fillRect(x + 1, y - 3, 1, 2); }
+      }
+    }
     if (!am.birds) return;
     const P = 12;
     for (let fl = 0; fl < 2; fl++) {
@@ -700,10 +1067,17 @@ export class CityEngine {
   start() {
     const loop = (ts: number) => {
       const dt = Math.min(0.05, this.last ? (ts - this.last) / 1000 : 0.016); this.last = ts;
-      if (this.scene && this.player) { this.update(dt); this.render(); }
+      if (this.scene && this.player) {
+        if (this.perf) this.perf.record(ts);
+        this.update(dt);
+        this.render();
+      }
       this.raf = requestAnimationFrame(loop);
     };
     this.raf = requestAnimationFrame(loop);
   }
-  stop() { cancelAnimationFrame(this.raf); }
+  stop() {
+    cancelAnimationFrame(this.raf);
+    if (this.perf) this.perf.resetClock();
+  }
 }

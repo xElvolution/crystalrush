@@ -1,5 +1,5 @@
-import { GameClient } from '@/components/GameClient';
+import CityEntry from "./CityEntry";
 
 export default function HomePage() {
-  return <GameClient />;
+  return <CityEntry />;
 }

@@ -45,7 +45,7 @@ body {
   background: rgba(24, 24, 30, 0.96);
 }
 
-/* Keep legacy class aliases for /sponsor page */
+/* Legacy RPG panel styles */
 .rpg-panel {
   background: rgba(10, 10, 13, 0.94);
   border: 1px solid #27272e;

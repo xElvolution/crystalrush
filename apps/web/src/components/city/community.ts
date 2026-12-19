@@ -49,4 +49,4 @@ export const HOUSE_DEEDS: Record<string, HouseDeed> = {
   park3: { id: "park3", name: "Sunstone Manor", district: "Hollow Park", kind: "Manor", rooms: "Bedroom, library, lounge, study, fireplace", note: "Near the Sunstone Playground." },
 };
 
-export const DEED_NFT_STATUS = "House Deed NFT opens at wallet launch";
+export const DEED_STATUS = "Open for touring in Crystal Hollow";

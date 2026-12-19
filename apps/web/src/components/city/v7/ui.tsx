@@ -42,11 +42,11 @@ export function TopLeft(p: { portrait: string | null; title: string; zone: strin
 }
 
 /* ------------------------------------------------------------------ top right + stack */
-export function TopRight(p: { gold: number; rush: number; onTopUp: () => void; softName: string; premiumName: string }) {
+export function TopRight(p: { gold: number; rush: number; onRushInfo: () => void; softName: string; premiumName: string }) {
   return (
     <div className="v7-tr v7">
       <div className="v7-pn v7-cur"><V7Icon name="coin" /><div><small>{p.softName.toUpperCase()}</small><span className="v7-gold">{p.gold.toLocaleString("en-US")}</span></div></div>
-      <div className="v7-pn v7-cur"><V7Icon name="wallet" /><div><small>{p.premiumName.toUpperCase()}</small><span>{p.rush}</span></div><button className="v7-plus" aria-label={"Top up " + p.premiumName} onClick={p.onTopUp}>+</button></div>
+      <div className="v7-pn v7-cur"><V7Icon name="wallet" /><div><small>{p.premiumName.toUpperCase()}</small><span>{p.rush}</span></div><button className="v7-plus" aria-label={"About " + p.premiumName} onClick={p.onRushInfo}>?</button></div>
     </div>
   );
 }
@@ -173,12 +173,12 @@ export function BagModal({ entries, onClose, capacity }: { entries: BagEntry[]; 
 /* ------------------------------------------------------------------ fast travel map */
 export interface Dest { id: string; scene: string; zone?: string; at: [number, number]; name: string; img: string }
 export const DESTS: Dest[] = [
-  { id: "park", scene: "city", zone: "Hollow Park", at: [560, 620], name: "Hollow Park Cart Station", img: "/city/v7/scenes/hollow_park_cart_station_v7.webp" },
-  { id: "market", scene: "city", zone: "Market Street", at: [1920, 620], name: "Market Street", img: "/city/v7/scenes/supermarket_v7.webp" },
-  { id: "plaza", scene: "city", zone: "Town Hall Plaza", at: [3200, 585], name: "Town Hall Plaza", img: "/city/keyart_v6.jpg" },
-  { id: "promenade", scene: "city", zone: "Willow Promenade", at: [640, 1345], name: "Willow Promenade", img: "/city/v8/scenes/city_promenade_v8r2.webp" },
-  { id: "exchange", scene: "city", zone: "Crystal Exchange", at: [1920, 1345], name: "Crystal Exchange", img: "/city/v7/scenes/crystal_exchange_ext_v7.webp" },
-  { id: "arena", scene: "city", zone: "Crystal Arena", at: [4480, 1345], name: "Crystal Arena", img: "/city/v7/scenes/crystal_arena_ext_v7.webp" },
+  { id: "plaza", scene: "city", zone: "Town Hall Plaza", at: [1536, 1010], name: "Town Hall Plaza", img: "/city/keyart_v6.jpg" },
+  { id: "market", scene: "city", zone: "Market Street", at: [464, 1740], name: "Market Street", img: "/city/v7/scenes/supermarket_v7.webp" },
+  { id: "park", scene: "city", zone: "Hollow Park", at: [1980, 1840], name: "Hollow Park", img: "/city/v7/scenes/hollow_park_cart_station_v7.webp" },
+  { id: "lantern", scene: "city", zone: "Lantern Lane", at: [720, 2120], name: "Lantern Lane (Home)", img: "/city/v7/scenes/cottage_v7.webp" },
+  { id: "exchange", scene: "city", zone: "Exchange Lane", at: [2496, 596], name: "Crystal Exchange", img: "/city/v7/scenes/crystal_exchange_ext_v7.webp" },
+  { id: "arena", scene: "city", zone: "Crystal Arena", at: [464, 1258], name: "Crystal Arena", img: "/city/v7/scenes/crystal_arena_ext_v7.webp" },
   { id: "farm", scene: "farm", at: [80, 345], name: "Sunfield Farm", img: "/city/v7/scenes/farm_exterior_v7.webp" },
   { id: "lake", scene: "dock", at: [1180, 620], name: "Crystal Lake Dock", img: "/city/v7/scenes/fishing_pond_v7.webp" },
   { id: "mine", scene: "minegate", at: [350, 640], name: "Crystal Mine Gate", img: "/city/v7/scenes/miners_guild_mine_gate_v7.webp" },

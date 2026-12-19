@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CityEngine, type Actor, type Dir, type HudState, type Interact } from "./engine";
 import { FOLK, STARTERS, portrait, type Look, type Outfit } from "./charsheet";
-import { ITEMS, LINES, MAX_DUR, PREMIUM_CURRENCY, PREMIUM_PACKS, PREMIUM_PAYMENTS_LIVE, PREMIUM_USES, SOFT_CURRENCY, SPEAKERS, TASKS, TOOL_ICON, TOOL_NAMES, UPGRADE, repairCost, type ItemId, type ToolId, type ToolState } from "./content";
+import { ITEMS, LINES, MAX_DUR, PREMIUM_CURRENCY, PREMIUM_USES, SOFT_CURRENCY, SPEAKERS, TASKS, TOOL_ICON, TOOL_NAMES, UPGRADE, repairCost, type ItemId, type ToolId, type ToolState } from "./content";
 import LoadingScreen from "./LoadingScreen";
 import Onboarding, { type Profile } from "./Onboarding";
 import Dialogue, { type Choice, type DialogueData } from "./Dialogue";
 import { sfx } from "./sfx";
 import "./city.css";
-import { COMMUNITIES, HOUSE_DEEDS, DEED_NFT_STATUS } from "./community";
+import { COMMUNITIES, HOUSE_DEEDS, DEED_STATUS } from "./community";
 import { setZoneMusic, musicZoneFor } from "./music";
 import "./v7/v7.css";
 import { V7Icon, Banners, TopLeft, TopRight, IconStack, ChatBar, BagModal, MapModal, Panel, DESTS, type Banner, type ChatMsg, type BagEntry, type StackId, type Dest } from "./v7/ui";
@@ -23,7 +23,7 @@ const SCENES = ["city", "home"];
 const LAZY_SCENES = ["townhall", "market", "toolshop", "farm", "dock", "minegate", "mine", "arena", "exchange", "guild", "barn", "farmhouse", "th_mayor", "th_council", "th_records", "cottage", "villa", "manor"];
 const HOUSE_INTERIORS = ["home", "cottage", "villa", "manor"];
 type HouseInteract = Interact & { house?: string; back?: boolean };
-const PLAZA: [number, number] = [3200, 585];
+const PLAZA: [number, number] = [1536, 1010];
 const PROFILE_KEY = "crystalrush.profile.v1", SAVE_KEY = "crystalrush.save.v1";
 
 type Bag = Partial<Record<ItemId, number>>;
@@ -71,7 +71,7 @@ export default function CityGame() {
   const [save, setSave] = useState<Save>(() => freshSave(1));
   const saveRef = useRef(save); saveRef.current = save;
   const profileRef = useRef(profile); profileRef.current = profile;
-  const [hud, setHud] = useState<HudState>({ scene: "city", zone: "Town Hall Plaza", tileX: 100, tileY: 18, prompt: null });
+  const [hud, setHud] = useState<HudState>({ scene: "city", zone: "Town Hall Plaza", tileX: 48, tileY: 31, prompt: null });
   const [dlg, setDlg] = useState<{ id: string; build: (s: Save) => DialogueData } | null>(null);
   const [fade, setFade] = useState(false);
   const [title, setTitle] = useState<string | null>(null);
@@ -205,11 +205,12 @@ export default function CityGame() {
         choices: [
           ...TASKS.map((t): Choice => {
             const ts = s.tasks[t.id];
+            const rushReward = Math.max(2, Math.round(t.reward / 10));
             if (ts?.done) return { label: t.title, sub: "Completed", disabled: true, onPick: () => undefined, keep: true };
-            if (ts?.accepted && ts.progress >= t.goal) return { label: "Turn in: " + t.title, sub: "+" + t.reward + " Gems", primary: true, keep: true,
-              onPick: () => { upd((q) => ({ ...q, gold: q.gold + t.reward, earned: q.earned + t.reward, tasks: { ...q.tasks, [t.id]: { ...q.tasks[t.id], done: true } } })); sfx.fanfare(); say("Task complete: +" + t.reward + " Gems"); } };
+            if (ts?.accepted && ts.progress >= t.goal) return { label: "Turn in: " + t.title, sub: "+" + t.reward + " Gems & +" + rushReward + " Rush Coins", primary: true, keep: true,
+              onPick: () => { upd((q) => ({ ...q, gold: q.gold + t.reward, rush: (q.rush ?? 0) + rushReward, earned: q.earned + t.reward, tasks: { ...q.tasks, [t.id]: { ...q.tasks[t.id], done: true } } })); sfx.fanfare(); say("Task complete: +" + t.reward + " Gems & +" + rushReward + " Rush Coins"); } };
             if (ts?.accepted) return { label: t.title, sub: ts.progress + " / " + t.goal + " at the " + t.place, disabled: true, onPick: () => undefined, keep: true };
-            return { label: "Take: " + t.title, sub: t.detail + " Pays " + t.reward, keep: true, onPick: () => { upd((q) => ({ ...q, tasks: { ...q.tasks, [t.id]: { accepted: true, progress: 0, done: false } } })); say("Task taken: " + t.title); } };
+            return { label: "Take: " + t.title, sub: t.detail + " Pays " + t.reward + " Gems & " + rushReward + " Rush Coins", keep: true, onPick: () => { upd((q) => ({ ...q, tasks: { ...q.tasks, [t.id]: { accepted: true, progress: 0, done: false } } })); say("Task taken: " + t.title); } };
           }),
         ],
       }));
@@ -275,10 +276,9 @@ export default function CityGame() {
     const d = HOUSE_DEEDS[id] ?? { id, name: p.title ?? "Town House", district: "Crystal Hollow", kind: "House", rooms: "Furnished rooms", note: "" };
     const to = (p.to && ["cottage", "villa", "manor"].includes(p.to) ? p.to : "cottage");
     talkTo("deed", () => ({
-      pages: ["[[Deed: " + d.name + "]]", d.district + "  |  " + d.kind + "  |  For sale", d.note + " Rooms: " + d.rooms + ".", "[[Status:]] " + DEED_NFT_STATUS + ". No payment is taken in game yet. You can tour the rooms today."],
+      pages: ["[[Residence: " + d.name + "]]", d.district + "  |  " + d.kind, d.note + " Rooms: " + d.rooms + ".", "[[Status:]] " + DEED_STATUS + ". Step inside anytime to explore the furnished rooms."],
       choices: [
         { label: "Tour Interior", sub: "Walk through the furnished " + d.kind.toLowerCase(), primary: true, onPick: () => { window.setTimeout(() => onInteractRef.current({ ...p, kind: "door", to, at: undefined, face: "up" }), 50); } },
-        { label: "House Deed NFT", sub: DEED_NFT_STATUS, disabled: true, keep: true, onPick: () => undefined },
         { label: "Close", onPick: () => undefined },
       ],
     }), false);
@@ -544,24 +544,24 @@ export default function CityGame() {
     const qs = new URLSearchParams(window.location.search);
     const cine = intro || qs.get("entry") === "1" || (entryRef.current && qs.get("autostart") !== "1");
     entryRef.current = false;
-    await e.loadScene("city", cine ? [PLAZA[0], PLAZA[1] + 70] : PLAZA, "up");
+    await e.loadScene("city", cine ? [PLAZA[0], PLAZA[1] + 220] : PLAZA, "up");
     setLeaving(true); setPhase("playing");
     window.setTimeout(() => setLeaving(false), 700);
     setZoneMusic("town");
     if (cine) {
-      e.walkPath([[PLAZA[0], PLAZA[1] + 35], [PLAZA[0], PLAZA[1]]], 0.9);
+      e.walkPath([[PLAZA[0], PLAZA[1] + 90], [PLAZA[0], PLAZA[1]]], 0.9);
       setWelcome(true);
       window.setTimeout(() => setWelcome(false), 3600);
     }
     if (intro) {
       const wait = cine ? 3400 : 900;
-      const mayor: Actor = { name: "Mayor Hollis", sheet: e.folkSheets.mayor, x: PLAZA[0] + 60, y: PLAZA[1] - 8, dir: "down", moving: false, anim: 0, path: [], routeIdx: 0, idle: 99, idleFor: 99, id: "mayor_intro" };
+      const mayor: Actor = { name: "Mayor Hollis", sheet: e.folkSheets.mayor, x: PLAZA[0] + 40, y: PLAZA[1] - 52, dir: "down", moving: false, anim: 0, path: [], routeIdx: 0, idle: 99, idleFor: 99, id: "mayor_intro" };
       e.npcs.push(mayor); e.player.dir = "up";
       window.setTimeout(() => {
-        e.focusOn(PLAZA[0] + 30, PLAZA[1] - 20);
+        e.focusOn(PLAZA[0] + 20, PLAZA[1] - 48);
         const por = portraitOf("mayor");
         setDlg({ id: "intro", build: () => ({ key: "intro", name: "Mayor Hollis", title: "Mayor of Crystal Hollow", portrait: por, pages: LINES.intro.map(fill),
-          onDone: () => { mayor.path = e.findPath(mayor.x, mayor.y, PLAZA[0] - 280, PLAZA[1] + 55); window.setTimeout(() => { e.npcs = e.npcs.filter((n) => n !== mayor); }, 2600); } }) });
+          onDone: () => { mayor.path = e.findPath(mayor.x, mayor.y, PLAZA[0], 1344); window.setTimeout(() => { e.npcs = e.npcs.filter((n) => n !== mayor); }, 2600); } }) });
       }, wait);
     } else say("Welcome back, " + p.name);
   }, [portraitOf, fill, say]);
@@ -639,7 +639,7 @@ export default function CityGame() {
     for (const o of outfits) {
       const look = profile ? { ...profile.look, outfit: o } : null; const on = (outfit ?? profile?.look.outfit) === o;
       out.push({ key: "s_" + o, name: o.replace("_b", " II").replace("_c", " III").replace(/^./, (c) => c.toUpperCase()) + " Outfit", render: () => (look ? <div className="v7-skin"><CharPreview look={look} mode="idle" scale={1} /></div> : null), cls: "tool", kind: "skin",
-        stats: [["Community", profile ? COMMUNITIES[profile.starter].short : "-"], ["Slot", "Outfit"]], desc: "Same outfit, different colours. Skins mint as NFTs at wallet launch.", pill: on ? "WEARING" : undefined,
+        stats: [["Community", profile ? COMMUNITIES[profile.starter].short : "-"], ["Slot", "Outfit"]], desc: "Same outfit, fresh colour palette for exploring Crystal Hollow.", pill: on ? "WEARING" : undefined,
         actions: [{ label: on ? "WEARING" : "EQUIP", tone: "e", disabled: on, onClick: () => { setOutfit(o); outfitRef.current = o; const en = engineRef.current; if (en && profile) void en.setPlayer({ ...profile.look, outfit: o }, profile.name).then(() => { portraits.current = {}; }); sfx.click(); } }] });
     }
     return out;
@@ -653,7 +653,7 @@ export default function CityGame() {
       {phase === "playing" && (
         <>
           <TopLeft portrait={portraitUrl} title={sceneTitle} zone={hud.zone} clock={gameClock(save.day0 ?? now, now)} objectives={objList} open={objOpen} onToggle={() => setObjOpen((o) => !o)} />
-          <TopRight gold={save.gold} rush={save.rush ?? 0} onTopUp={() => setStoreOpen(true)} softName={SOFT_CURRENCY} premiumName={PREMIUM_CURRENCY} />
+          <TopRight gold={save.gold} rush={save.rush ?? 0} onRushInfo={() => setStoreOpen(true)} softName={SOFT_CURRENCY} premiumName={PREMIUM_CURRENCY} />
           <IconStack skates={save.skates} bagCount={bagCount(save.bag)} active={bagOpen ? "bag" : mapOpen ? "map" : panel} onPress={stackPress} events={3} />
           {farmGrid && eng && <FarmLayer engine={eng} grid={farmGrid} tiles={save.tiles} tool={farmTool} now={now} onTap={farmTap} canPlant={(save.bag[farmTool as ItemId] ?? 0) > 0} />}
           {farmGrid && !dlg && !bagOpen && <FarmHotbar tool={farmTool} setTool={(t) => { setFarmTool(t); sfx.click(); }} counts={save.bag as Record<string, number>} />}
@@ -690,21 +690,25 @@ export default function CityGame() {
 
       {storeOpen && phase === "playing" && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-[rgba(10,8,24,0.45)] p-3" onClick={() => setStoreOpen(false)}>
-          <div className="cr-panel cr-store" onClick={(e) => e.stopPropagation()}>
+          <div className="cr-panel cr-store" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={PREMIUM_CURRENCY}>
             <div className="cr-ob-head"><span className="w-[56px]" /><h2 className="cr-h2">{PREMIUM_CURRENCY}</h2><button className="cr-x static" aria-label="Close" onClick={() => setStoreOpen(false)}>X</button></div>
-            <div className="cr-store-sub">Premium coins for {PREMIUM_USES.join(", ").toLowerCase()}. They become the CrystalRush token on chain. You have <b>{save.rush ?? 0}</b>.</div>
+            <div className="cr-store-sub">Rare in-game rewards for {PREMIUM_USES.join(", ").toLowerCase()}. You have <b>{save.rush ?? 0} {PREMIUM_CURRENCY}</b>.</div>
             <div className="cr-store-grid">
-              {PREMIUM_PACKS.map((pk) => (
-                <div key={pk.id} className="cr-pack">
-                  {pk.tag && <span className="cr-pack-tag">{pk.tag}</span>}
-                  <V7Icon name="wallet" size={44} />
-                  <div className="cr-pack-n">{pk.coins.toLocaleString("en-US")}</div>
-                  <div className="cr-pack-b">{pk.bonus ? "+" + pk.bonus + " bonus" : PREMIUM_CURRENCY}</div>
-                  <button className="cr-cta cr-pack-btn" disabled={!PREMIUM_PAYMENTS_LIVE} title="Top ups open with the wallet launch">{PREMIUM_PAYMENTS_LIVE ? "Top up" : "Opens at wallet launch"}</button>
-                </div>
-              ))}
+              {TASKS.map((t) => {
+                const rushReward = Math.max(2, Math.round(t.reward / 10));
+                const done = !!save.tasks[t.id]?.done;
+                return (
+                  <div key={t.id} className="cr-pack">
+                    <span className="cr-pack-tag">{done ? "Completed" : t.place}</span>
+                    <V7Icon name="wallet" size={40} />
+                    <div className="cr-pack-n">+{rushReward}</div>
+                    <div className="cr-pack-b">{t.title}</div>
+                    <div className="cr-hint text-center text-[12px]">+{t.reward} {SOFT_CURRENCY}</div>
+                  </div>
+                );
+              })}
             </div>
-            <div className="cr-hint mt-2 text-center">Top ups open when the CrystalRush wallet launches. No payment is taken and no coins are added before then.</div>
+            <div className="cr-hint mt-2 text-center">Earn {PREMIUM_CURRENCY} by completing Task Board jobs for Zara on Town Hall Plaza.</div>
           </div>
         </div>
       )}

@@ -1,10 +1,19 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'CrystalRush - 16-Bit Crystal Hollow RPG',
+  title: 'CrystalRush: Crystal Hollow',
   description:
-    'CrystalRush is a 16-bit shared-city tycoon RPG: mine, fish and farm, then trade with Gems and Rush Coins in Crystal Hollow.',
+    'Explore Crystal Hollow in a cozy 16-bit town RPG: mine glowing crystal veins, fish Crystal Lake, grow crops on Sunfield Farm, complete Task Board jobs, and upgrade your tools.',
+};
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+  viewportFit: 'cover',
+  themeColor: '#1c1830',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
