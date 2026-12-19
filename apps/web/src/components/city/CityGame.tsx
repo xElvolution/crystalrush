@@ -20,10 +20,10 @@ import { CharPreview } from "./Onboarding";
 import { Joystick, ActionButton, MoveToggle, MOVE_MODE_KEY, type MoveMode } from "./TouchControls";
 
 const SCENES = ["city", "home"];
-const LAZY_SCENES = ["townhall", "market", "toolshop", "park", "farm", "dock", "minegate", "mine", "arena_ext", "exchange_ext", "arena", "exchange", "guild", "barn", "farmhouse", "th_mayor", "th_council", "th_records", "cottage", "villa", "manor"];
+const LAZY_SCENES = ["townhall", "market", "toolshop", "farm", "dock", "minegate", "mine", "arena", "exchange", "guild", "barn", "farmhouse", "th_mayor", "th_council", "th_records", "cottage", "villa", "manor"];
 const HOUSE_INTERIORS = ["home", "cottage", "villa", "manor"];
 type HouseInteract = Interact & { house?: string; back?: boolean };
-const PLAZA: [number, number] = [640, 590];
+const PLAZA: [number, number] = [3200, 585];
 const PROFILE_KEY = "crystalrush.profile.v1", SAVE_KEY = "crystalrush.save.v1";
 
 type Bag = Partial<Record<ItemId, number>>;
@@ -42,9 +42,9 @@ const freshSave = (starter: number): Save => ({
   xp: { mining: 0, fishing: 0, farming: 0 }, tiles: Array.from({ length: 24 }, () => ({})), skates: false, v7: true, day0: Date.now(),
 });
 const TITLES: Record<string, string> = { home: "Your Cottage", cottage: "Cottage", villa: "Villa", manor: "Manor", dock: "Crystal Lake", mine: "Crystal Mine", farm: "Sunfield Farm", city: "Crystal Hollow",
-  minegate: "Mine Gate Road", park: "Hollow Park", arena_ext: "Crystal Arena", exchange_ext: "Crystal Exchange", townhall: "Town Hall", th_mayor: "Mayor's Office", th_council: "Council Chamber", th_records: "Records Room",
+  minegate: "Mine Gate Road", townhall: "Town Hall", th_mayor: "Mayor's Office", th_council: "Council Chamber", th_records: "Records Room",
   market: "Supermarket", toolshop: "Tool Shop", arena: "Arena Concourse", exchange: "Crystal Exchange", guild: "Miners Guild Hall", barn: "Sunfield Barn", farmhouse: "Sunfield Farmhouse" };
-const OUTDOOR_TRAVEL = ["dock", "mine", "farm", "minegate", "park", "arena_ext", "exchange_ext"];
+const OUTDOOR_TRAVEL = ["dock", "mine", "farm", "minegate"];
 const SEASONS = ["Spring", "Summer", "Autumn", "Winter"];
 function gameClock(day0: number, now: number) {
   const gm = Math.max(0, (now - day0) / 1000) * 2 + 6 * 60;   // 1 real second = 2 game minutes, day starts 06:00
@@ -71,7 +71,7 @@ export default function CityGame() {
   const [save, setSave] = useState<Save>(() => freshSave(1));
   const saveRef = useRef(save); saveRef.current = save;
   const profileRef = useRef(profile); profileRef.current = profile;
-  const [hud, setHud] = useState<HudState>({ scene: "city", zone: "Town Hall Plaza", tileX: 48, tileY: 31, prompt: null });
+  const [hud, setHud] = useState<HudState>({ scene: "city", zone: "Town Hall Plaza", tileX: 100, tileY: 18, prompt: null });
   const [dlg, setDlg] = useState<{ id: string; build: (s: Save) => DialogueData } | null>(null);
   const [fade, setFade] = useState(false);
   const [title, setTitle] = useState<string | null>(null);
@@ -561,7 +561,7 @@ export default function CityGame() {
         e.focusOn(PLAZA[0] + 30, PLAZA[1] - 20);
         const por = portraitOf("mayor");
         setDlg({ id: "intro", build: () => ({ key: "intro", name: "Mayor Hollis", title: "Mayor of Crystal Hollow", portrait: por, pages: LINES.intro.map(fill),
-          onDone: () => { mayor.path = e.findPath(mayor.x, mayor.y, 300, 640); window.setTimeout(() => { e.npcs = e.npcs.filter((n) => n !== mayor); }, 2600); } }) });
+          onDone: () => { mayor.path = e.findPath(mayor.x, mayor.y, PLAZA[0] - 280, PLAZA[1] + 55); window.setTimeout(() => { e.npcs = e.npcs.filter((n) => n !== mayor); }, 2600); } }) });
       }, wait);
     } else say("Welcome back, " + p.name);
   }, [portraitOf, fill, say]);
@@ -711,7 +711,7 @@ export default function CityGame() {
 
       {bagOpen && phase === "playing" && <BagModal entries={bagEntries} capacity={60} onClose={() => setBagOpen(false)} />}
 
-      {mapOpen && phase === "playing" && <MapModal here={hud.scene} viaCart={mapOpen === "cart"} onGo={goDest} onClose={() => setMapOpen(null)} />}
+      {mapOpen && phase === "playing" && <MapModal here={hud.scene} zone={hud.zone} viaCart={mapOpen === "cart"} onGo={goDest} onClose={() => setMapOpen(null)} />}
 
       {panel && phase === "playing" && (
         <Panel title={panel === "events" ? "EVENTS" : panel === "profile" ? "PROFILE" : panel === "tasks" ? "TASKS" : "SETTINGS"} icon={"hud_" + panel} onClose={() => setPanel(null)}>

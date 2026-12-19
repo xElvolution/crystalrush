@@ -193,13 +193,18 @@ export function lookKey(l: Look, a: Action) { return [l.bt, l.skin, l.hair, l.ha
 /** Painted v8 walk sheets for the three starter jobs (256x256, 4x4 grid of 64px cells, same layout as composeSheet). */
 const V8_ROLES = ["miner", "fisher", "farmer"] as const;
 type V8Role = (typeof V8_ROLES)[number];
-/** Outfit colour variants recolour only the signature garment (miner vest, fisher vest, farmer overalls). */
-const V8_GARMENT: Record<V8Role, { lo: number; hi: number; minS: number }> = {
-  miner: { lo: 345, hi: 16, minS: 0.32 },
-  fisher: { lo: 200, hi: 245, minS: 0.18 },
-  farmer: { lo: 195, hi: 235, minS: 0.2 },
+/** Outfit colour variants recolour only the signature garment (miner copper-rust vest, fisher harbour-blue vest, farmer denim-blue overalls),
+ *  bounded to each garment's HSL range and cell y-band so skin, hair, hats, and boots stay untouched. */
+const V8_GARMENT: Record<V8Role, { lo: number; hi: number; minS: number; minL: number; maxL: number; minY: number; maxY: number }> = {
+  miner: { lo: 4, hi: 20, minS: 0.42, minL: 0.25, maxL: 0.52, minY: 34, maxY: 45 },
+  fisher: { lo: 200, hi: 250, minS: 0.18, minL: 0.16, maxL: 0.65, minY: 32, maxY: 50 },
+  farmer: { lo: 195, hi: 250, minS: 0.18, minL: 0.18, maxL: 0.65, minY: 33, maxY: 56 },
 };
-const V8_SHIFT: Record<string, number> = { b: 125, c: 245 };
+const V8_SHIFT: Record<V8Role, Record<string, number>> = {
+  miner: { b: 168, c: 245 },
+  fisher: { b: 290, c: 175 },
+  farmer: { b: 268, c: 125 },
+};
 function v8RoleOf(outfit: Outfit): { role: V8Role; variant: string } | null {
   const [base, variant] = outfit.split("_");
   return (V8_ROLES as readonly string[]).includes(base) ? { role: base as V8Role, variant: variant ?? "" } : null;
@@ -211,14 +216,16 @@ function v8Sheet(role: V8Role, variant: string): Promise<HTMLCanvasElement> {
   return img("../v8/" + role + "_walk").then((im) => {
     const c = document.createElement("canvas"); c.width = 256; c.height = 256; V8_SHEETS.add(c);
     const x = c.getContext("2d")!; x.imageSmoothingEnabled = false; x.drawImage(im, 0, 0, 256, 256);
-    const shift = V8_SHIFT[variant];
+    const shift = V8_SHIFT[role]?.[variant];
     if (!shift) return c;
     const g = V8_GARMENT[role], d = x.getImageData(0, 0, 256, 256), px = d.data;
     for (let i = 0; i < px.length; i += 4) {
       if (!px[i + 3]) continue;
+      const cy = ((i >> 2) >> 8) & 63;
+      if (cy < g.minY || cy > g.maxY) continue;
       const r = px[i] / 255, gg = px[i + 1] / 255, b = px[i + 2] / 255;
       const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), l = (mx + mn) / 2, dl = mx - mn;
-      if (dl < 0.04) continue;
+      if (dl < 0.04 || l < g.minL || l > g.maxL) continue;
       const sat = dl / (1 - Math.abs(2 * l - 1));
       let h = mx === r ? ((gg - b) / dl) % 6 : mx === gg ? (b - r) / dl + 2 : (r - gg) / dl + 4;
       h = (h * 60 + 360) % 360;
@@ -283,9 +290,11 @@ export function composeSheet(l: Look, action: Action = "walk"): Promise<HTMLCanv
 
 /** A head-and-shoulders portrait cut from the front idle frame, scaled up with crisp pixels. */
 export function portrait(sheet: HTMLCanvasElement | HTMLImageElement, scale = 4): HTMLCanvasElement {
-  const c = document.createElement("canvas"); c.width = 40 * scale; c.height = 40 * scale;
+  const v8 = isV8Sheet(sheet);
+  const sx = v8 ? 14 : 12, sy = 64 + (v8 ? 8 : 2), sz = v8 ? 36 : 40;
+  const c = document.createElement("canvas"); c.width = sz * scale; c.height = sz * scale;
   const x = c.getContext("2d")!; x.imageSmoothingEnabled = false;
-  x.drawImage(sheet, 12, 64 + 2, 40, 40, 0, 0, 40 * scale, 40 * scale);
+  x.drawImage(sheet, sx, sy, sz, sz, 0, 0, sz * scale, sz * scale);
   return c;
 }
 

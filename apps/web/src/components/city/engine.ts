@@ -23,8 +23,8 @@ export type Dir = "down" | "left" | "up" | "right";
 const BASE = "/city/v3/";
 const DIRS: Record<Dir, number> = { down: 0, left: 1, up: 2, right: 3 };
 const FEET_W = 14, FEET_H = 6, CELL = 16, SPEED = 104;
-/** layered (pre v8) sheets are drawn smaller so every body matches the painted v8 starters (40px tall in a 64px cell) */
-const LEGACY_K = 0.7;
+/** layered (pre v8) sheets are drawn slightly smaller so every body matches the painted v8 starters (48px tall in a 64px cell) */
+const LEGACY_K = 0.84;
 
 const assetUrl = (g: string) => (g.startsWith("/") ? g : BASE + g);
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -280,8 +280,12 @@ export class CityEngine {
   // ---------------------------------------------------------------- camera
   resize(w: number, h: number, dpr = 1) { this.dpr = dpr; this.vw = w; this.vh = h; this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr); if (this.scene) this.computeZoom(); }
   baseZoom() {
-    const target = this.scene?.view ?? 560;
-    if (this.scene?.ground?.startsWith("/city/v7/")) return Math.max(0.3, this.vh / target, this.vw / this.scene.width);
+    const sc = this.scene;
+    const target = sc?.view ?? 560;
+    if (sc && (sc.ground?.startsWith("/city/v7/") || sc.ground?.startsWith("/city/v8/") || sc.view !== undefined)) {
+      const cw = this.canvas.width / this.dpr, ch = this.canvas.height / this.dpr;
+      return Math.max(0.3, this.vh / target, this.vw / sc.width, this.vh / sc.height, cw / sc.width, ch / sc.height);
+    }
     const dev = Math.max(1, Math.floor((this.dpr * this.vh) / target));
     return dev / this.dpr;
   }
@@ -414,7 +418,7 @@ export class CityEngine {
     const c = this.ctx, x = Math.round(a.x), y = Math.round(a.y), k0 = this.charK();
     const legacy = !isV8Sheet(a.sheet);
     const k = legacy ? k0 * LEGACY_K : k0;
-    const S = Math.round(64 * k), ox = Math.round(32 * k), oy = Math.round(61 * k);
+    const S = Math.round(64 * k), ox = Math.round(32 * k), oy = Math.round((legacy ? 61 : 60) * k);
     c.fillStyle = "rgba(24,22,48,0.32)";
     c.beginPath(); c.ellipse(x + 1, y - 1, 10 * k, 4 * k, 0, 0, Math.PI * 2); c.fill();
     if (a.isPlayer && this.skating) {
@@ -444,12 +448,13 @@ export class CityEngine {
     cx = vw >= sc.width ? (sc.width - vw) / 2 : Math.max(0, Math.min(sc.width - vw, cx));
     cy = vh >= sc.height ? (sc.height - vh) / 2 : Math.max(0, Math.min(sc.height - vh, cy));
     if (this.shakeT > 0) { cx += (Math.random() - 0.5) * this.shakeMag * 2 / this.zoom; cy += (Math.random() - 0.5) * this.shakeMag * 2 / this.zoom; }
-    this.camX = Math.round(cx * Z) / Z; this.camY = Math.round(cy * Z) / Z;
+    this.camX = this.shakeT > 0 || vw >= sc.width ? Math.round(cx * Z) / Z : Math.max(0, Math.min(sc.width - vw, Math.floor(cx * Z) / Z));
+    this.camY = this.shakeT > 0 || vh >= sc.height ? Math.round(cy * Z) / Z : Math.max(0, Math.min(sc.height - vh, Math.floor(cy * Z) / Z));
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.imageSmoothingEnabled = false;
     c.fillStyle = sc.bg ?? "#2a2539"; c.fillRect(0, 0, cw, ch);
     c.setTransform(Z, 0, 0, Z, -Math.round(this.camX * Z), -Math.round(this.camY * Z));
-    c.drawImage(this.ground, 0, 0);
+    c.drawImage(this.ground, 0, 0, sc.width, sc.height);
 
     // water shimmer
     for (const [wx, wy, ww, wh] of sc.water) {

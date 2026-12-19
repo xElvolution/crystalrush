@@ -6,8 +6,8 @@ import { sfx } from "./sfx";
 
 export interface Profile { name: string; starter: 1 | 2 | 3; look: Look }
 
-const OUTFIT_NAMES: Record<string, string> = { miner: "Copper", miner_b: "Teal", miner_c: "Ember", fisher: "Sunset", fisher_b: "Sea Green", fisher_c: "Harbour", farmer: "Meadow", farmer_b: "Denim", farmer_c: "Berry" };
-const OUTFIT_SWATCH: Record<string, string> = { miner: "#c8743a", miner_b: "#2fa3a0", miner_c: "#c8402f", fisher: "#e8a33a", fisher_b: "#3f9a6a", fisher_c: "#2f5fa8", farmer: "#6fae3a", farmer_b: "#3d6aa8", farmer_c: "#b0417a" };
+const OUTFIT_NAMES: Record<string, string> = { miner: "Copper", miner_b: "Teal", miner_c: "Indigo", fisher: "Harbour", fisher_b: "Sea Green", fisher_c: "Sunset", farmer: "Denim", farmer_b: "Meadow", farmer_c: "Berry" };
+const OUTFIT_SWATCH: Record<string, string> = { miner: "#b85c34", miner_b: "#2f989a", miner_c: "#5c48a8", fisher: "#345c9a", fisher_b: "#349266", fisher_c: "#b87834", farmer: "#3e6496", farmer_b: "#488a46", farmer_c: "#9c3e6c" };
 
 type Mode = "cycle" | "rotate" | "walk" | "idle";
 const DIRS = ["down", "right", "up", "left"] as const;
@@ -16,27 +16,25 @@ const COL: Record<string, number> = { down: 0, left: 1, up: 2, right: 3 };
 /** Animated sprite preview drawn with crisp pixels. */
 const BACKDROP = ["mine", "dock", "farm"] as const;
 
-export function CharPreview({ look, mode, action = "walk", scale = 3, className = "" }: { look: Look; mode: Mode; action?: Action; scale?: number; className?: string }) {
+export function CharPreview({ look, mode, scale = 3, className = "" }: { look: Look; mode: Mode; action?: Action; scale?: number; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [label, setLabel] = useState("");
   useEffect(() => {
     let raf = 0, alive = true;
-    const sheets: Partial<Record<Action, HTMLCanvasElement>> = {};
-    Promise.all([composeSheet(look, "walk"), action !== "walk" ? composeSheet(look, action) : Promise.resolve(null)]).then(([w, a]) => {
-      if (!alive) return; sheets.walk = w; if (a) sheets[action] = a;
+    composeSheet(look, "walk").then((sheet) => {
+      if (!alive) return;
       const t0 = performance.now();
       const draw = (now: number) => {
         const cv = ref.current; if (!cv) return;
         const x = cv.getContext("2d")!; x.imageSmoothingEnabled = false; x.clearRect(0, 0, cv.width, cv.height);
         const t = (now - t0) / 1000;
-        let sheet = sheets.walk!, dir = "down", frame = 1, bob = 0, lab = "";
+        let dir = "down", frame = 1, bob = 0, lab = "";
         if (mode === "rotate") { const k = Math.floor(t / 1.4) % 4; dir = DIRS[k]; frame = Math.floor(t * 7) % 4; lab = ["Front", "Side", "Back", "Side"][k]; }
         else if (mode === "walk") { frame = Math.floor(t * 7) % 4; }
         else if (mode === "idle") { frame = 1; bob = Math.floor(t * 2) % 2; }
         else {
-          const ph = t % 7.5;
-          if (ph < 2.5) { frame = Math.floor(t * 7) % 4; dir = ph < 1.25 ? "down" : "right"; lab = "Walk"; }
-          else if (ph < 5.5 && sheets[action]) { sheet = sheets[action]!; dir = "right"; frame = Math.min(3, Math.floor(((ph - 2.5) % 1) / 0.13)); lab = "Tool"; }
+          const ph = t % 7.2;
+          if (ph < 5.2) { const k = Math.floor(ph / 1.3) % 4; dir = DIRS[k]; frame = Math.floor(t * 7) % 4; lab = k === 0 ? "Walk" : k === 2 ? "Turn" : "Walk"; }
           else { frame = 1; bob = Math.floor(t * 2) % 2; lab = "Idle"; }
         }
         // ground shadow
@@ -48,7 +46,7 @@ export function CharPreview({ look, mode, action = "walk", scale = 3, className 
       raf = requestAnimationFrame(draw);
     });
     return () => { alive = false; cancelAnimationFrame(raf); };
-  }, [look, mode, action, scale]);
+  }, [look, mode, scale]);
   const labelRef = useRef("");
   return (
     <div className={"relative " + className}>

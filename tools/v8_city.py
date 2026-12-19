@@ -204,9 +204,48 @@ def apply_outer():
 
 # ------------------------------------------------------------------ validation: every spawn, landing spot, NPC stop and door approach is walkable
 def hits(s, x, y):
-    l, t, r, b = x - FW / 2, y - FH, x + FW / 2, y
+    k = s.get("charScale", K)
+    fw, fh = 14 * k, 6 * k
+    l, t, r, b = x - fw / 2, y - fh, x + fw / 2, y
     if l < 0 or r > s["width"] or t < 0 or b > s["height"]: return True
     return any(l < c[0] + c[2] and r > c[0] and t < c[1] + c[3] and b > c[1] for c in s["colliders"])
+
+def check_bfs(s, targets):
+    cell = 16
+    gw = (s["width"] + cell - 1) // cell
+    gh = (s["height"] + cell - 1) // cell
+    grid = [1 if hits(s, i * cell + cell // 2, j * cell + cell // 2 + 3) else 0 for j in range(gh) for i in range(gw)]
+    def nearest_free(px, py):
+        ci, cj = int(px // cell), int(py // cell)
+        for r in range(4):
+            for dj in range(-r, r + 1):
+                for di in range(-r, r + 1):
+                    i, j = ci + di, cj + dj
+                    if 0 <= i < gw and 0 <= j < gh and grid[j * gw + i] == 0:
+                        return j * gw + i
+        return -1
+    start = nearest_free(*s["spawn"])
+    if start < 0: return [("city", "bfs start blocked", s["spawn"])]
+    from collections import deque
+    seen = bytearray(gw * gh)
+    seen[start] = 1
+    q = deque([start])
+    while q:
+        cur = q.popleft()
+        ci, cj = cur % gw, cur // gw
+        for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            ni, nj = ci + di, cj + dj
+            if 0 <= ni < gw and 0 <= nj < gh:
+                nk = nj * gw + ni
+                if not grid[nk] and not seen[nk]:
+                    seen[nk] = 1
+                    q.append(nk)
+    bad = []
+    for label, pt in targets:
+        idx = nearest_free(*pt)
+        if idx < 0 or not seen[idx]:
+            bad.append(("city", "bfs unreachable " + label, pt))
+    return bad
 
 def check(scenes):
     by = {s["id"]: s for s in scenes}
@@ -222,27 +261,40 @@ def check(scenes):
             if not ok: bad.append((s["id"], "unreachable " + it["id"], (cx, cy)))
             to = by.get(it.get("to")); at = it.get("at")
             if to and at and hits(to, *at): bad.append((s["id"], "lands blocked " + it["id"], at))
+    city = by.get("city")
+    if city and city["width"] == 5120 and city["height"] == 1440:
+        fast_travel = [
+            ("Hollow Park", (560, 620)), ("Market Street", (1920, 620)), ("Town Hall Plaza", (3200, 585)),
+            ("Lantern Row", (4480, 620)), ("Willow Promenade", (640, 1345)), ("Crystal Exchange", (1920, 1345)),
+            ("Hollow Crossroads", (3198, 1022)), ("Crystal Arena", (4480, 1345)),
+        ]
+        for label, pt in fast_travel:
+            if hits(city, *pt): bad.append(("city", "fast_travel blocked " + label, pt))
+        bad.extend(check_bfs(city, fast_travel))
     return bad
 
 if __name__ == "__main__":
-    for s in SCENES:
-        json.dump(s, open(os.path.join(SC, s["id"] + ".json"), "w"), separators=(",", ":"))
-    apply_outer()
-    # re-point exits from the outer areas and shop interiors to the new street screens
-    land = {"exit_farm_town": ("arena_ext", [1220, 570], 'left'), "exit_farm_town2": ("arena_ext", [1220, 570], 'left'),
-            "exit_dock_town": ("park", [60, 620], 'right'), "exit_dock_town2": ("park", [60, 620], 'right'),
-            "exit_minegate_town": ("crossroads", [636, 60], 'down'),
-            "exit_market": ("market_row", [250, 345], 'down'), "exit_toolshop": ("market_row", [1039, 345], 'down'),
-            "exit_townhall": ("city", [640, 380], 'down'), "exit_arena": ("arena_ext", [640, 380], 'down'),
-            "exit_exchange": ("exchange_ext", [640, 420], 'down'), "exit_home": ("crossroads", [156, 262], 'down')}
-    for f in sorted(os.listdir(SC)):
-        if not f.endswith('.json'): continue
-        p = os.path.join(SC, f); d = json.load(open(p)); ch = False
-        for it in d["interact"]:
-            if it["id"] in land:
-                it["to"], it["at"], it["face"] = land[it["id"]]; ch = True
-        if ch: json.dump(d, open(p, "w"), separators=(",", ":"))
-    allsc = [json.load(open(os.path.join(SC, f))) for f in os.listdir(SC) if f.endswith('.json')]
-    bad = check(allsc) if '--all' in sys.argv else check(SCENES + [json.load(open(os.path.join(SC, x + '.json'))) for x in ('farm', 'dock', 'minegate')])
+    # v9 connected city is built by tools/build_connected_city.mjs (5120x1440 unified `city.json`).
+    # Pass --legacy-v8 only if explicitly regenerating legacy 1280x720 street screens.
+    if '--legacy-v8' in sys.argv:
+        for s in SCENES:
+            json.dump(s, open(os.path.join(SC, s["id"] + ".json"), "w"), separators=(",", ":"))
+        apply_outer()
+        land = {"exit_farm_town": ("arena_ext", [1220, 570], 'left'), "exit_farm_town2": ("arena_ext", [1220, 570], 'left'),
+                "exit_dock_town": ("park", [60, 620], 'right'), "exit_dock_town2": ("park", [60, 620], 'right'),
+                "exit_minegate_town": ("crossroads", [636, 60], 'down'),
+                "exit_market": ("market_row", [250, 345], 'down'), "exit_toolshop": ("market_row", [1039, 345], 'down'),
+                "exit_townhall": ("city", [640, 380], 'down'), "exit_arena": ("arena_ext", [640, 380], 'down'),
+                "exit_exchange": ("exchange_ext", [640, 420], 'down'), "exit_home": ("crossroads", [156, 262], 'down')}
+        for f in sorted(os.listdir(SC)):
+            if not f.endswith('.json'): continue
+            p = os.path.join(SC, f); d = json.load(open(p)); ch = False
+            for it in d["interact"]:
+                if it["id"] in land:
+                    it["to"], it["at"], it["face"] = land[it["id"]]; ch = True
+            if ch: json.dump(d, open(p, "w"), separators=(",", ":"))
+    allsc = [json.load(open(os.path.join(SC, f))) for f in sorted(os.listdir(SC)) if f.endswith('.json')]
+    outdoor = [s for s in allsc if s["id"] in ('city', 'farm', 'dock', 'minegate')]
+    bad = check(allsc) if '--all' in sys.argv else check(outdoor)
     for b in bad: print("BAD", b)
     print("ok" if not bad else f"{len(bad)} problems")

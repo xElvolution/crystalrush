@@ -171,18 +171,19 @@ export function BagModal({ entries, onClose, capacity }: { entries: BagEntry[]; 
 }
 
 /* ------------------------------------------------------------------ fast travel map */
-export interface Dest { id: string; scene: string; at: [number, number]; name: string; img: string }
+export interface Dest { id: string; scene: string; zone?: string; at: [number, number]; name: string; img: string }
 export const DESTS: Dest[] = [
-  { id: "park", scene: "park", at: [560, 620], name: "Hollow Park Cart Station", img: "/city/v7/scenes/hollow_park_cart_station_v7.webp" },
-  { id: "plaza", scene: "city", at: [640, 590], name: "Town Hall Plaza", img: "/city/keyart_v6.jpg" },
+  { id: "park", scene: "city", zone: "Hollow Park", at: [560, 620], name: "Hollow Park Cart Station", img: "/city/v7/scenes/hollow_park_cart_station_v7.webp" },
+  { id: "market", scene: "city", zone: "Market Street", at: [1920, 620], name: "Market Street", img: "/city/v7/scenes/supermarket_v7.webp" },
+  { id: "plaza", scene: "city", zone: "Town Hall Plaza", at: [3200, 585], name: "Town Hall Plaza", img: "/city/keyart_v6.jpg" },
+  { id: "promenade", scene: "city", zone: "Willow Promenade", at: [640, 1345], name: "Willow Promenade", img: "/city/v8/scenes/city_promenade_v8r2.webp" },
+  { id: "exchange", scene: "city", zone: "Crystal Exchange", at: [1920, 1345], name: "Crystal Exchange", img: "/city/v7/scenes/crystal_exchange_ext_v7.webp" },
+  { id: "arena", scene: "city", zone: "Crystal Arena", at: [4480, 1345], name: "Crystal Arena", img: "/city/v7/scenes/crystal_arena_ext_v7.webp" },
   { id: "farm", scene: "farm", at: [80, 345], name: "Sunfield Farm", img: "/city/v7/scenes/farm_exterior_v7.webp" },
   { id: "lake", scene: "dock", at: [1180, 620], name: "Crystal Lake Dock", img: "/city/v7/scenes/fishing_pond_v7.webp" },
   { id: "mine", scene: "minegate", at: [350, 640], name: "Crystal Mine Gate", img: "/city/v7/scenes/miners_guild_mine_gate_v7.webp" },
-  { id: "arena", scene: "arena_ext", at: [640, 520], name: "Crystal Arena", img: "/city/v7/scenes/crystal_arena_ext_v7.webp" },
-  { id: "exchange", scene: "exchange_ext", at: [640, 600], name: "Crystal Exchange", img: "/city/v7/scenes/crystal_exchange_ext_v7.webp" },
-  { id: "market", scene: "market_row", at: [640, 545], name: "Market Street", img: "/city/v7/scenes/supermarket_v7.webp" },
 ];
-export function MapModal({ here, onGo, onClose, viaCart }: { here: string; onGo: (d: Dest) => void; onClose: () => void; viaCart: boolean }) {
+export function MapModal({ here, zone, onGo, onClose, viaCart }: { here: string; zone?: string; onGo: (d: Dest) => void; onClose: () => void; viaCart: boolean }) {
   return (
     <div className="v7-dim v7" onClick={onClose}>
       <div className="v7-wood v7-map" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Fast travel map">
@@ -192,11 +193,14 @@ export function MapModal({ here, onGo, onClose, viaCart }: { here: string; onGo:
           <button className="v7-x v7-close" aria-label="Close map" onClick={onClose}>X</button>
           <div className="v7-map-sub">{viaCart ? "Otto's cart runs everywhere in the valley. Pick a stop." : "Tap a place to fast travel there."}</div>
           <div className="v7-dests">
-            {DESTS.map((d) => (
-              <button key={d.id} className={"v7-dest " + (here === d.scene ? "here" : "")} style={{ backgroundImage: "url(" + d.img + ")" }} onClick={() => onGo(d)}>
-                {here === d.scene && <em>HERE</em>}<span>{d.name}</span>
-              </button>
-            ))}
+            {DESTS.map((d) => {
+              const isHere = here === d.scene && (!d.zone || zone === d.zone);
+              return (
+                <button key={d.id} className={"v7-dest " + (isHere ? "here" : "")} style={{ backgroundImage: "url(" + d.img + ")" }} onClick={() => onGo(d)}>
+                  {isHere && <em>HERE</em>}<span>{d.name}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
