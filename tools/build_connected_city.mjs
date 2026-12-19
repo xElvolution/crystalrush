@@ -624,6 +624,112 @@ function smoothSeams(canvas, promenadeSrc) {
   }
 }
 
+
+/**
+ * Landscaped median along the horizontal seam (y = 720).
+ * The top row's bottom verge is cut flat at y = 720 straight through the tree
+ * canopies that top the bottom row. Cover that cut with a continuous planted
+ * verge (grass + real hedge bushes sampled from Market Street's bottom verge),
+ * feathered into the grass above and below. Paved pixels (roads, sidewalks,
+ * curbs, cul-de-sac ends) and the lake are never painted over, so every
+ * north-south street and side road keeps its own shape.
+ */
+function isPavedPixel(r, g, b) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  // neutral greys: asphalt, stone sidewalks, curbs, crosswalk stripes, lamp posts
+  if (mx - mn < 34) return true;
+  // warm beige paving / kerb stones
+  if (r > 150 && g > 130 && b > 95 && r - b < 95 && Math.abs(r - g) < 40) return true;
+  return false;
+}
+
+function paintSeamMedian(canvas, marketSrc) {
+  // Donor: Market Street bottom verge, real grass + round hedge bushes, no trunks.
+  const DX0 = 236, DX1 = 470, DY0 = 664, DY1 = 719;
+  const dw = DX1 - DX0, dh = DY1 - DY0;
+  const top = 720 - Math.floor(dh / 2); // band starts
+  const feather = 7;
+  for (let x = 0; x < W; x++) {
+    if (x >= 400 && x <= 1105) continue; // Crystal Lake shoreline handled by smoothSeams
+    // mirror-tile the donor so repeats don't show a hard join
+    const k = Math.floor(x / dw);
+    let lx = x % dw;
+    if (k % 2 === 1) lx = dw - 1 - lx;
+    for (let j = 0; j < dh; j++) {
+      const y = top + j;
+      const i = (y * W + x) * 4;
+      const r = canvas.data[i], g = canvas.data[i + 1], b = canvas.data[i + 2];
+      if (isPavedPixel(r, g, b)) continue;
+      // water safety
+      if (b > g + 10) continue;
+      let a = 1;
+      if (j < feather) a = (j + 1) / (feather + 1);
+      if (dh - 1 - j < feather) a = Math.min(a, (dh - j) / (feather + 1));
+      // soften where neighbouring pixels are paved (sidewalk edges): handled by paved skip itself
+      copyPixel(canvas, x, y, marketSrc, DX0 + lx, DY0 + j, a);
+    }
+  }
+  // Second pass: soften the hard edge where the median meets paved areas by
+  // blending median pixels that sit within 2px of a paved pixel.
+}
+
+
+/**
+ * Hide the vertical block seams (x = 1280, 2560, 3840) in the forest bands above
+ * North Avenue and in the bottom verge, where neighbouring district edges cut
+ * tree canopies along a straight vertical line. Plant a staggered row of real
+ * bright bush canopies (sampled from the Market Street forest) along each seam.
+ * Paved pixels and anything within 3px of paving are never painted, so paths,
+ * sidewalks and roads keep their shape.
+ */
+function paintVerticalSeamFoliage(canvas, donor) {
+  const BX0 = 1430, BX1 = 1484, BY0 = 24, BY1 = 90;
+  const bw = BX1 - BX0, bh = BY1 - BY0;
+  // dilated paved mask
+  const paved = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      if (isPavedPixel(canvas.data[i], canvas.data[i + 1], canvas.data[i + 2])) paved[y * W + x] = 1;
+    }
+  }
+  const nearPaved = (x, y) => {
+    for (let dy = -3; dy <= 3; dy++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+        if (paved[yy * W + xx]) return true;
+      }
+    }
+    return false;
+  };
+  const stamp = (cx, cy, flip) => {
+    const x0 = Math.round(cx - bw / 2), y0 = Math.round(cy - bh / 2);
+    for (let j = 0; j < bh; j++) {
+      for (let i = 0; i < bw; i++) {
+        const x = x0 + i, y = y0 + j;
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        const ex = (i - bw / 2) / (bw / 2 * 0.96);
+        const ey = (j - bh / 2) / (bh / 2 * 0.96);
+        const rr = ex * ex + ey * ey;
+        if (rr > 1) continue;
+        const di = (y * W + x) * 4;
+        if (canvas.data[di + 2] > canvas.data[di + 1] + 10) continue; // water
+        if (nearPaved(x, y)) continue;
+        const a = rr < 0.7 ? 1 : (1 - rr) / 0.3;
+        copyPixel(canvas, x, y, donor, flip ? BX1 - 1 - i : BX0 + i, BY0 + j, a);
+      }
+    }
+  };
+  for (const sx of [1280, 2560, 3840]) {
+    let k = 0;
+    for (let y = 20; y < 600; y += 44) {
+      stamp(sx + (k % 2 ? 10 : -10), y, k % 2 === 1);
+      k++;
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Coordinate transformation & collider geometry helpers
 // ---------------------------------------------------------------------------
@@ -1328,6 +1434,14 @@ async function main() {
 
   // Smooth forest/grass/shoreline seams before painting the 4 vertical cross-streets
   smoothSeams(canvas, promenade);
+
+  // Plant a continuous landscaped median over the y=720 cut (keeps roads/sidewalks/lake)
+  paintSeamMedian(canvas, market);
+
+  // Plant bush rows along the vertical block seams in the forest bands
+  // (donor = the freshly stitched canvas, copied before stamping)
+  const donorCopy = { data: new Uint8Array(canvas.data), w: W, h: H };
+  paintVerticalSeamFoliage(canvas, donorCopy);
 
   // Paint the 4 seamless vertical cross-streets connecting North Blvd <-> South Blvd
   paintSeamCrossStreet(canvas, crossroads, 1236, 1324, {});                            // 1. West Avenue
