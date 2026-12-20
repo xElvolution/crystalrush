@@ -26,7 +26,13 @@ export function CharPreview({ look, mode, scale = 3, className = "" }: { look: L
       const t0 = performance.now();
       const draw = (now: number) => {
         const cv = ref.current; if (!cv) return;
-        const x = cv.getContext("2d")!; x.imageSmoothingEnabled = false; x.clearRect(0, 0, cv.width, cv.height);
+        const dpr = Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)));
+        const pxScale = scale * dpr;
+        const target = 64 * pxScale;
+        if (cv.width !== target || cv.height !== target) { cv.width = target; cv.height = target; }
+        const x = cv.getContext("2d")!;
+        x.imageSmoothingEnabled = false;
+        x.clearRect(0, 0, target, target);
         const t = (now - t0) / 1000;
         let dir = "down", frame = 1, bob = 0, lab = "";
         if (mode === "rotate") { const k = Math.floor(t / 1.4) % 4; dir = DIRS[k]; frame = Math.floor(t * 7) % 4; lab = ["Front", "Side", "Back", "Side"][k]; }
@@ -37,9 +43,13 @@ export function CharPreview({ look, mode, scale = 3, className = "" }: { look: L
           if (ph < 5.2) { const k = Math.floor(ph / 1.3) % 4; dir = DIRS[k]; frame = Math.floor(t * 7) % 4; lab = k === 0 ? "Walk" : k === 2 ? "Turn" : "Walk"; }
           else { frame = 1; bob = Math.floor(t * 2) % 2; lab = "Idle"; }
         }
-        // ground shadow
-        x.fillStyle = "rgba(10,8,30,0.35)"; x.beginPath(); x.ellipse(32 * scale, 60 * scale, 11 * scale, 3.5 * scale, 0, 0, Math.PI * 2); x.fill();
-        x.drawImage(sheet, COL[dir] * 64, frame * 64, 64, 64, 0, bob * scale, 64 * scale, 64 * scale);
+        // crisp ground shadow
+        x.fillStyle = "rgba(10,8,30,0.38)";
+        x.beginPath();
+        x.ellipse(32 * pxScale, 59 * pxScale, 11 * pxScale, 3.5 * pxScale, 0, 0, Math.PI * 2);
+        x.fill();
+        x.imageSmoothingEnabled = false;
+        x.drawImage(sheet, COL[dir] * 64, frame * 64, 64, 64, 0, bob * pxScale, target, target);
         if (lab !== labelRef.current) { labelRef.current = lab; setLabel(lab); }
         raf = requestAnimationFrame(draw);
       };
@@ -50,7 +60,7 @@ export function CharPreview({ look, mode, scale = 3, className = "" }: { look: L
   const labelRef = useRef("");
   return (
     <div className={"relative " + className}>
-      <canvas ref={ref} width={64 * scale} height={64 * scale} className="pixelated block" style={{ width: 64 * scale, height: 64 * scale }} />
+      <canvas ref={ref} width={64 * scale} height={64 * scale} className="pixelated block" style={{ width: 64 * scale, height: 64 * scale, imageRendering: "pixelated" }} />
       {label && mode !== "idle" && mode !== "walk" && <span className="cr-chip absolute left-1/2 top-0 -translate-x-1/2">{label}</span>}
     </div>
   );
@@ -132,13 +142,13 @@ export default function Onboarding({ onDone, initial }: { onDone: (p: Profile) =
                 <button key={s.id} onClick={() => pick(s.id)} onMouseEnter={() => setHover(s.id)} onMouseLeave={() => setHover(0)}
                   className={"cr-card " + (on ? "on" : "")} aria-pressed={on}>
                   <div className={"cr-card-top cr-bd-" + BACKDROP[s.id - 1]}>
-                    <CharPreview look={on ? look : s.look} mode={on ? "cycle" : hover === s.id ? "walk" : "idle"} action={s.action} scale={tall ? 4 : 2} />
+                    <CharPreview look={on ? look : s.look} mode={on ? "cycle" : hover === s.id ? "walk" : "idle"} action={s.action} scale={tall ? 3 : 2} />
                   </div>
                   <div className="cr-card-body">
                     <div className="cr-card-name">{s.role}</div>
                     <div className="cr-card-row">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={"/city/v3/icons/" + s.toolIcon + ".png"} width={tall ? 30 : 22} height={tall ? 30 : 22} alt="" className="pixelated" />
+                      <img src={"/city/v7/icons/" + s.toolIcon + ".png"} width={tall ? 30 : 24} height={tall ? 30 : 24} alt="" className="cr-tool-ic" draggable={false} />
                       <span>{s.tool}</span>
                     </div>
                     <div className="cr-perk"><b>{s.perk}</b><span>{s.perkDetail}</span></div>
@@ -153,7 +163,7 @@ export default function Onboarding({ onDone, initial }: { onDone: (p: Profile) =
       {step === 3 && (
         <Panel step={3} title="Make them yours" onBack={() => setStep(2)}>
           <div className="flex flex-1 flex-row items-center gap-3 py-1 sm:gap-8">
-            <div className="cr-stage shrink-0"><CharPreview look={look} mode="rotate" scale={tall ? 5 : 3} /></div>
+            <div className="cr-stage shrink-0"><CharPreview look={look} mode="rotate" scale={tall ? 4 : 3} /></div>
             <div className="flex min-w-0 flex-1 flex-col gap-2 sm:gap-3">
               <div>
                 <div className="cr-label">Skin tone</div>

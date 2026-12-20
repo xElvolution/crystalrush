@@ -37,9 +37,9 @@ export interface Starter { id: 1 | 2 | 3; name: string; role: string; tool: stri
 export const STARTERS: Starter[] = [
   { id: 1, name: "Miner", role: "Miner guy", tool: "Iron Pickaxe", toolIcon: "pickaxe", perk: "Deep Vein", perkDetail: "Ore nodes break 25% faster and crystal shards drop more often.", action: "mine",
     look: { bt: "m", skin: 3, hair: "messy", hairColor: "brown", outfit: "miner", hat: "hardhat" } },
-  { id: 2, name: "Fisher", role: "Fisher guy", tool: "Willow Rod", toolIcon: "rod", perk: "Calm Waters", perkDetail: "The catch zone on the reel is wider and rare fish bite sooner.", action: "fish",
+  { id: 2, name: "Fisher", role: "Fisher guy", tool: "Willow Rod", toolIcon: "fishing_rod", perk: "Calm Waters", perkDetail: "The catch zone on the reel is wider and rare fish bite sooner.", action: "fish",
     look: { bt: "m", skin: 2, hair: "shaggy", hairColor: "black", outfit: "fisher", hat: "beanie" } },
-  { id: 3, name: "Farmer", role: "Farmer girl", tool: "Garden Hoe", toolIcon: "rake", perk: "Green Thumb", perkDetail: "Crops ripen 30% faster and every harvest yields one extra bundle.", action: "farm",
+  { id: 3, name: "Farmer", role: "Farmer girl", tool: "Garden Hoe", toolIcon: "garden_hoe", perk: "Green Thumb", perkDetail: "Crops ripen 30% faster and every harvest yields one extra bundle.", action: "farm",
     look: { bt: "f", skin: 2, hair: "braid", hairColor: "auburn", outfit: "farmer", hat: "straw" } },
 ];
 
@@ -55,7 +55,7 @@ function img(name: string) {
 
 function recolor(im: HTMLImageElement, r: string) {
   const c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
-  const x = c.getContext("2d")!; x.drawImage(im, 0, 0);
+  const x = c.getContext("2d")!; x.imageSmoothingEnabled = false; x.drawImage(im, 0, 0);
   const d = x.getImageData(0, 0, c.width, c.height), px = d.data, rp = ramp(r);
   for (let i = 0; i < px.length; i += 4) {
     if (!px[i + 3]) continue;

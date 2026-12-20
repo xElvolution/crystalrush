@@ -1,7 +1,8 @@
 /* Crystal Hollow pixel UI. One ink colour, one cyan accent, hard pixel corners. */
 .cr-root { font-family: var(--cr-font), ui-monospace, monospace; font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0; -webkit-tap-highlight-color: transparent; user-select: none; }
 .cr-root button { font-family: inherit; }
-.cr-root .pixelated { image-rendering: pixelated; }
+.cr-root .pixelated, .cr-root canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
+.cr-tool-ic { display: block; object-fit: contain; flex: none; image-rendering: -webkit-optimize-contrast; }
 
 /* panels: dark navy glass with a neon cyan border and notched corners */
 .cr-panel, .cr-plate, .cr-obj, .cr-sq, .cr-slot, .cr-dlg, .cr-toast, .cr-prompt {
@@ -91,14 +92,14 @@
 .cr-card:hover { border-color: rgba(56, 232, 255, 0.75); }
 .cr-card-body { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 12px; }
 .cr-card.on { border-color: #ffe48a; box-shadow: 0 0 18px rgba(255, 228, 138, 0.35); transform: translateY(-2px); }
-.cr-card-top { position: relative; display: flex; justify-content: center; align-items: flex-end; height: 248px; overflow: hidden; background-size: cover; background-position: center; image-rendering: pixelated; border-bottom: 3px solid #071233; }
+.cr-card-top { position: relative; display: flex; justify-content: center; align-items: flex-end; height: 248px; overflow: hidden; background-size: cover; background-position: center; image-rendering: -webkit-optimize-contrast; border-bottom: 3px solid #071233; }
 .cr-card-top::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(7, 18, 51, 0.05), rgba(7, 18, 51, 0) 50%, rgba(7, 18, 51, 0.35)); pointer-events: none; }
 .cr-card-top > * { position: relative; z-index: 1; margin-bottom: -6px; }
 .cr-card:not(.on) .cr-card-top { filter: saturate(0.75) brightness(0.85); }
 .cr-card-top .cr-chip { display: none; }
-.cr-bd-mine { background-image: url(/city/v3/ui/bd_mine.png); }
-.cr-bd-dock { background-image: url(/city/v3/ui/bd_dock.png); }
-.cr-bd-farm { background-image: url(/city/v3/ui/bd_farm.png); }
+.cr-bd-mine { background-image: url(/city/v3/ui/bd_mine_v9.webp); }
+.cr-bd-dock { background-image: url(/city/v3/ui/bd_dock_v9.webp); }
+.cr-bd-farm { background-image: url(/city/v3/ui/bd_farm_v9.webp); }
 .cr-card-name { font-size: 22px; font-weight: 700; color: #ffffff; line-height: 1.1; }
 .cr-card-row { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; color: #ffe48a; }
 .cr-perk { display: flex; flex-direction: column; gap: 2px; font-size: 15px; color: #dff6fb; line-height: 1.35; }
