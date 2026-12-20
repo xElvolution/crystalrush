@@ -668,7 +668,7 @@ export default function CityGame() {
             </>
           )}
           {(coarse || joy) && (
-            <div className="absolute left-1/2 top-2 z-20 -translate-x-1/2 sm:top-3">
+            <div className="cr-move-wrap absolute left-1/2 top-2 z-20 -translate-x-1/2 sm:top-3">
               <MoveToggle mode={moveMode} onChange={chooseMove} />
             </div>
           )}

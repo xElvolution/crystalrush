@@ -331,6 +331,7 @@
 
 /* Portrait 390x844: keep STICK toggle under RUSH COINS, never overlapping location card */
 @media (max-width: 540px) {
-  .cr-move-toggle { top: 82px !important; right: 8px !important; left: auto !important; transform: none !important; height: 24px !important; padding: 0 7px !important; font-size: 9px !important; }
+  .cr-move-wrap { top: 76px !important; right: 8px !important; left: auto !important; transform: none !important; }
+  .cr-move-toggle { height: 26px !important; padding: 0 8px !important; font-size: 9px !important; }
   .v7-stack { top: 112px !important; }
 }
