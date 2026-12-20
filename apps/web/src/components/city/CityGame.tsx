@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CityEngine, type Actor, type Dir, type HudState, type Interact } from "./engine";
-import { FOLK, STARTERS, portrait, type Look, type Outfit } from "./charsheet";
+import { FOLK, STARTERS, portrait, portraitHeadUrl, type Look, type Outfit } from "./charsheet";
 import { ITEMS, LINES, MAX_DUR, PREMIUM_CURRENCY, PREMIUM_USES, SOFT_CURRENCY, SPEAKERS, TASKS, TOOL_ICON, TOOL_NAMES, UPGRADE, repairCost, type ItemId, type ToolId, type ToolState } from "./content";
 import LoadingScreen from "./LoadingScreen";
 import Onboarding, { type Profile } from "./Onboarding";
@@ -69,6 +69,7 @@ export default function CityGame() {
   const [leaving, setLeaving] = useState(false);
   const [progress, setProgress] = useState(0.04);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [playerHead, setPlayerHead] = useState<string | null>(null);
   const [save, setSave] = useState<Save>(() => freshSave(1));
   const saveRef = useRef(save); saveRef.current = save;
   const profileRef = useRef(profile); profileRef.current = profile;
@@ -161,12 +162,20 @@ export default function CityGame() {
   const wear = useCallback((tool: ToolId, n: number) => upd((s) => ({ ...s, active: tool, tools: { ...s.tools, [tool]: { ...s.tools[tool], dur: Math.max(0, s.tools[tool].dur - n) } } })), [upd]);
 
   // ------------------------------------------------------------------ portraits
+  useEffect(() => {
+    if (!profile?.look) return;
+    let alive = true;
+    portraitHeadUrl(profile.look).then((u) => { if (alive && u) { portraits.current["player"] = u; setPlayerHead(u); } });
+    return () => { alive = false; };
+  }, [profile]);
+
   const portraitOf = useCallback((sheetKey: string) => {
+    if (sheetKey === "player" && playerHead) return playerHead;
     if (portraits.current[sheetKey]) return portraits.current[sheetKey];
     const e = engineRef.current; const sh = sheetKey === "player" ? (e?.player.sheet as HTMLCanvasElement) : e?.folkSheets[sheetKey];
     if (!sh) return null;
     const url = portrait(sh, 4).toDataURL(); portraits.current[sheetKey] = url; return url;
-  }, []);
+  }, [playerHead]);
 
   // ------------------------------------------------------------------ dialogue
   const fill = useCallback((t: string) => {

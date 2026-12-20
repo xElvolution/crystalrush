@@ -316,3 +316,150 @@ export const FOLK: Record<string, Look> = {
   grower: { bt: "f", skin: 5, hair: "braid", hairColor: "blonde", outfit: "farmer", hat: "straw" },
   usher: { bt: "m", skin: 1, hair: "messy", hairColor: "teal", outfit: "usher", hat: null },
 };
+
+
+/** Crisp 512x512 v9 pixel-art portraits with mask-driven Skin, Hair, Hair Style, and Outfit customization. */
+const V9_DEFAULT: Record<V8Role, { skin: number; hair: HairStyle; hairColor: string }> = {
+  miner: { skin: 3, hair: "messy", hairColor: "brown" },
+  fisher: { skin: 2, hair: "shaggy", hairColor: "black" },
+  farmer: { skin: 2, hair: "braid", hairColor: "auburn" },
+};
+const V9_OUTFIT_RAMPS: Record<string, string> = {
+  miner_b: "82e6dc 46b8b0 2c8a86 1b5d5e 0d3234",
+  miner_c: "a8a4f2 726cd4 4c48a8 322e78 1b1846",
+  fisher_b: "e098d8 b462ac 863c80 5a2256 321030",
+  fisher_c: "8ef0d0 4ec4a0 2c9476 1b6450 0d362a",
+  farmer_b: "f08eb0 c8527e 9a325a 6c1c3c 3a0c20",
+  farmer_c: "a8dc82 74b252 4e8434 325a20 18300e",
+};
+
+const v9ImgCache = new Map<string, Promise<HTMLImageElement>>();
+function v9Img(file: string) {
+  let p = v9ImgCache.get(file);
+  if (!p) {
+    p = new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = () => rej(new Error(file));
+      im.src = "/city/chars/v9/" + file;
+    });
+    v9ImgCache.set(file, p);
+  }
+  return p;
+}
+
+function applyRampRegion(px: Uint8ClampedArray, mask: Uint8ClampedArray, ch: 0 | 1 | 2, hexRamp: string) {
+  const stops = ramp(hexRamp);
+  const lums: number[] = [];
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] > 128 && mask[i + ch] > 128) {
+      lums.push((0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255);
+    }
+  }
+  if (lums.length < 10) return;
+  lums.sort((a, b) => a - b);
+  const lo = lums[Math.floor(lums.length * 0.05)];
+  const hi = lums[Math.floor(lums.length * 0.95)];
+  const span = Math.max(hi - lo, 0.15);
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] <= 128 || mask[i + ch] <= 128) continue;
+    const lum = (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255;
+    const t = Math.max(0, Math.min(1, (lum - lo) / span));
+    const pos = (1 - t) * 3.4;
+    const idx = Math.max(0, Math.min(3, Math.floor(pos)));
+    const frac = pos - idx;
+    const s0 = stops[idx], s1 = stops[idx + 1];
+    px[i] = Math.round(s0[0] * (1 - frac) + s1[0] * frac);
+    px[i + 1] = Math.round(s0[1] * (1 - frac) + s1[1] * frac);
+    px[i + 2] = Math.round(s0[2] * (1 - frac) + s1[2] * frac);
+  }
+}
+
+export function hasV9Portrait(l: Look): boolean {
+  return v8RoleOf(l.outfit) !== null;
+}
+
+const portraitCache = new Map<string, Promise<HTMLCanvasElement | null>>();
+export function composePortrait(l: Look): Promise<HTMLCanvasElement | null> {
+  const info = v8RoleOf(l.outfit);
+  if (!info) return Promise.resolve(null);
+  const key = lookKey(l, "walk");
+  let cached = portraitCache.get(key);
+  if (cached) return cached;
+  cached = (async () => {
+    const { role } = info;
+    const def = V9_DEFAULT[role];
+    const [baseIm, maskIm] = await Promise.all([v9Img(role + "_portrait.png"), v9Img(role + "_mask.png")]);
+    const W = 512, H = 512;
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const x = c.getContext("2d")!; x.imageSmoothingEnabled = false;
+    x.drawImage(baseIm, 0, 0, W, H);
+
+    const mc = document.createElement("canvas"); mc.width = W; mc.height = H;
+    const mx = mc.getContext("2d")!; mx.imageSmoothingEnabled = false;
+    mx.drawImage(maskIm, 0, 0, W, H);
+
+    const imgData = x.getImageData(0, 0, W, H);
+    const maskData = mx.getImageData(0, 0, W, H);
+    const px = imgData.data, mpx = maskData.data;
+
+    // Hair style trim for Farmer when switched away from braid
+    if (role === "farmer" && l.hair !== "braid") {
+      const cutY = l.hair === "messy" ? 248 : 272;
+      for (let y = cutY; y < 345; y++) {
+        for (let col = 310; col < 386; col++) {
+          const i = (y * W + col) * 4;
+          if (px[i + 3] > 0) {
+            // Only remove braid pixels (hair mask or outline touching braid right of torso)
+            if (col >= 322 || mpx[i + 1] > 128) px[i + 3] = 0;
+          }
+        }
+      }
+    }
+
+    if (l.skin !== def.skin && SKINS[l.skin]) applyRampRegion(px, mpx, 0, SKINS[l.skin].ramp);
+    if (l.hairColor !== def.hairColor && HAIRS[l.hairColor]) applyRampRegion(px, mpx, 1, HAIRS[l.hairColor].ramp);
+    const outfitRamp = V9_OUTFIT_RAMPS[l.outfit];
+    if (outfitRamp) applyRampRegion(px, mpx, 2, outfitRamp);
+
+    x.putImageData(imgData, 0, 0);
+
+    // Hair style overlay: add real pixel-art side braid for Miner / Fisher when "braid" is selected
+    if (role !== "farmer" && l.hair === "braid") {
+      const [brIm, brMask] = await Promise.all([v9Img("braid_overlay.png"), v9Img("braid_mask.png")]);
+      const bc = document.createElement("canvas"); bc.width = W; bc.height = H;
+      const bx = bc.getContext("2d")!; bx.imageSmoothingEnabled = false;
+      bx.drawImage(brIm, 0, 0, W, H);
+      const bmc = document.createElement("canvas"); bmc.width = W; bmc.height = H;
+      const bmx = bmc.getContext("2d")!; bmx.imageSmoothingEnabled = false;
+      bmx.drawImage(brMask, 0, 0, W, H);
+      const bd = bx.getImageData(0, 0, W, H), bm = bmx.getImageData(0, 0, W, H);
+      const hRamp = HAIRS[l.hairColor]?.ramp ?? HAIRS.brown.ramp;
+      applyRampRegion(bd.data, bm.data, 1, hRamp);
+      bx.putImageData(bd, 0, 0);
+      x.drawImage(bc, -8, -10);
+    }
+
+    return c;
+  })();
+  portraitCache.set(key, cached);
+  return cached;
+}
+
+const headUrlCache = new Map<string, Promise<string | null>>();
+export function portraitHeadUrl(l: Look): Promise<string | null> {
+  const key = lookKey(l, "walk");
+  let p = headUrlCache.get(key);
+  if (p) return p;
+  p = composePortrait(l).then((full) => {
+    if (!full) return null;
+    const c = document.createElement("canvas"); c.width = 192; c.height = 192;
+    const x = c.getContext("2d")!;
+    x.imageSmoothingEnabled = true;
+    x.imageSmoothingQuality = "high";
+    x.drawImage(full, 112, 30, 288, 288, 0, 0, 192, 192);
+    return c.toDataURL("image/png");
+  });
+  headUrlCache.set(key, p);
+  return p;
+}

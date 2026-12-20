@@ -1,70 +1,100 @@
-"use client";
-
 import { useEffect, useRef, useState } from "react";
-import { composeSheet, HAIRS, HAIR_STYLES, SKINS, STARTERS, type Action, type Look, type HairStyle } from "./charsheet";
+import { composeSheet, composePortrait, hasV9Portrait, STARTERS, SKINS, HAIRS, HAIR_STYLES, type Look, type Action, type HairStyle } from "./charsheet";
 import { sfx } from "./sfx";
 
 export interface Profile { name: string; starter: 1 | 2 | 3; look: Look }
 
-const OUTFIT_NAMES: Record<string, string> = { miner: "Copper", miner_b: "Teal", miner_c: "Indigo", fisher: "Harbour", fisher_b: "Sea Green", fisher_c: "Sunset", farmer: "Denim", farmer_b: "Meadow", farmer_c: "Berry" };
-const OUTFIT_SWATCH: Record<string, string> = { miner: "#b85c34", miner_b: "#2f989a", miner_c: "#5c48a8", fisher: "#345c9a", fisher_b: "#349266", fisher_c: "#b87834", farmer: "#3e6496", farmer_b: "#488a46", farmer_c: "#9c3e6c" };
+type Mode = "idle" | "walk" | "cycle" | "rotate";
+const OUTFIT_NAMES: Record<string, string> = {
+  miner: "Copper", miner_b: "Teal", miner_c: "Indigo",
+  fisher: "Harbour", fisher_b: "Plum", fisher_c: "Seafoam",
+  farmer: "Denim", farmer_b: "Berry", farmer_c: "Moss",
+};
+const OUTFIT_SWATCH: Record<string, string> = {
+  miner: "#b85a30", miner_b: "#2a9690", miner_c: "#6058c0",
+  fisher: "#3b5f8f", fisher_b: "#9c4e94", fisher_c: "#369c7e",
+  farmer: "#4a6fa5", farmer_b: "#b84870", farmer_c: "#588c42",
+};
 
-type Mode = "cycle" | "rotate" | "walk" | "idle";
-const DIRS = ["down", "right", "up", "left"] as const;
-const COL: Record<string, number> = { down: 0, left: 1, up: 2, right: 3 };
-
-/** Animated sprite preview drawn with crisp pixels. */
-const BACKDROP = ["mine", "dock", "farm"] as const;
-
+/** Live sprite stage: renders crisp 512x512 pixel-art starter portraits (with full Skin/Hair/Outfit customization)
+ *  or crisp DPR-aware composed sheets for non-starter looks. */
 export function CharPreview({ look, mode, scale = 3, className = "" }: { look: Look; mode: Mode; action?: Action; scale?: number; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const [label, setLabel] = useState("");
+  const useV9 = hasV9Portrait(look);
+  const size = useV9 ? (scale === 1 ? 64 : scale === 2 ? 156 : scale === 3 ? 208 : 244) : 64 * scale;
+
   useEffect(() => {
-    let raf = 0, alive = true;
-    composeSheet(look, "walk").then((sheet) => {
+    let alive = true, raf = 0;
+    const t0 = performance.now();
+
+    if (useV9) {
+      composePortrait(look).then((portraitCanvas) => {
+        if (!alive || !portraitCanvas) return;
+        const draw = () => {
+          const cv = ref.current; if (!cv) return;
+          const dpr = Math.max(1, Math.min(3, Math.round(window.devicePixelRatio || 1)));
+          const pxSize = Math.round(size * dpr);
+          if (cv.width !== pxSize || cv.height !== pxSize) { cv.width = pxSize; cv.height = pxSize; }
+          const x = cv.getContext("2d")!;
+          x.clearRect(0, 0, pxSize, pxSize);
+          const sec = (performance.now() - t0) / 1000;
+          const bob = mode === "idle" ? 0 : Math.sin(sec * 3.2) * (mode === "cycle" || mode === "rotate" ? 2.4 : 1.4) * dpr;
+
+          // Grounded ellipse shadow under boots
+          x.fillStyle = "rgba(7, 11, 22, 0.44)";
+          x.beginPath();
+          x.ellipse(pxSize * 0.5, pxSize * 0.945, pxSize * 0.22, pxSize * 0.042, 0, 0, Math.PI * 2);
+          x.fill();
+
+          // High-quality crisp draw from 512x512 native pixel-art portrait
+          x.imageSmoothingEnabled = true;
+          x.imageSmoothingQuality = "high";
+          x.drawImage(portraitCanvas, 0, 0, 512, 512, 0, Math.round(bob), pxSize, pxSize);
+          if (mode !== "idle") raf = requestAnimationFrame(draw);
+        };
+        draw();
+      });
+      return () => { alive = false; cancelAnimationFrame(raf); };
+    }
+
+    composeSheet(look, "walk").then((sh) => {
       if (!alive) return;
-      const t0 = performance.now();
-      const draw = (now: number) => {
+      const draw = () => {
         const cv = ref.current; if (!cv) return;
-        const dpr = Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)));
-        const pxScale = scale * dpr;
-        const target = 64 * pxScale;
-        if (cv.width !== target || cv.height !== target) { cv.width = target; cv.height = target; }
+        const dpr = Math.max(1, Math.min(3, Math.round(window.devicePixelRatio || 1)));
+        const intScale = scale * dpr;
+        const pxSize = 64 * intScale;
+        if (cv.width !== pxSize || cv.height !== pxSize) { cv.width = pxSize; cv.height = pxSize; }
         const x = cv.getContext("2d")!;
         x.imageSmoothingEnabled = false;
-        x.clearRect(0, 0, target, target);
-        const t = (now - t0) / 1000;
-        let dir = "down", frame = 1, bob = 0, lab = "";
-        if (mode === "rotate") { const k = Math.floor(t / 1.4) % 4; dir = DIRS[k]; frame = Math.floor(t * 7) % 4; lab = ["Front", "Side", "Back", "Side"][k]; }
-        else if (mode === "walk") { frame = Math.floor(t * 7) % 4; }
-        else if (mode === "idle") { frame = 1; bob = Math.floor(t * 2) % 2; }
-        else {
-          const ph = t % 7.2;
-          if (ph < 5.2) { const k = Math.floor(ph / 1.3) % 4; dir = DIRS[k]; frame = Math.floor(t * 7) % 4; lab = k === 0 ? "Walk" : k === 2 ? "Turn" : "Walk"; }
-          else { frame = 1; bob = Math.floor(t * 2) % 2; lab = "Idle"; }
-        }
-        // crisp ground shadow
-        x.fillStyle = "rgba(10,8,30,0.38)";
-        x.beginPath();
-        x.ellipse(32 * pxScale, 59 * pxScale, 11 * pxScale, 3.5 * pxScale, 0, 0, Math.PI * 2);
-        x.fill();
-        x.imageSmoothingEnabled = false;
-        x.drawImage(sheet, COL[dir] * 64, frame * 64, 64, 64, 0, bob * pxScale, target, target);
-        if (lab !== labelRef.current) { labelRef.current = lab; setLabel(lab); }
-        raf = requestAnimationFrame(draw);
+        x.clearRect(0, 0, pxSize, pxSize);
+        const t = (performance.now() - t0) / 1000;
+        let col = 0, row = 1;
+        if (mode === "walk") row = Math.floor(t * 7) % 4;
+        else if (mode === "rotate") { col = Math.floor(t / 1.05) % 4; row = Math.floor(t * 6) % 4; }
+        else if (mode === "cycle") { const phase = t % 3.6; row = phase < 2.2 ? Math.floor(t * 7) % 4 : 1; }
+        x.fillStyle = "rgba(8, 12, 24, 0.38)";
+        x.beginPath(); x.ellipse(pxSize / 2, pxSize - 5 * intScale, 14 * intScale, 4 * intScale, 0, 0, Math.PI * 2); x.fill();
+        x.drawImage(sh, col * 64, row * 64, 64, 64, 0, 0, pxSize, pxSize);
+        if (mode !== "idle") raf = requestAnimationFrame(draw);
       };
-      raf = requestAnimationFrame(draw);
+      draw();
     });
     return () => { alive = false; cancelAnimationFrame(raf); };
-  }, [look, mode, scale]);
-  const labelRef = useRef("");
+  }, [look.bt, look.skin, look.hair, look.hairColor, look.outfit, look.hat, mode, scale, size, useV9]);
+
   return (
-    <div className={"relative " + className}>
-      <canvas ref={ref} width={64 * scale} height={64 * scale} className="pixelated block" style={{ width: 64 * scale, height: 64 * scale, imageRendering: "pixelated" }} />
-      {label && mode !== "idle" && mode !== "walk" && <span className="cr-chip absolute left-1/2 top-0 -translate-x-1/2">{label}</span>}
-    </div>
+    <canvas
+      ref={ref}
+      width={size}
+      height={size}
+      style={{ width: size, height: size, imageRendering: useV9 ? "auto" : "pixelated" }}
+      className={(useV9 ? "" : "pixelated ") + className}
+    />
   );
 }
+
+const BACKDROP = ["mine", "dock", "farm"];
 
 function Panel({ step, title, children, onBack }: { step: number; title: string; children: React.ReactNode; onBack?: () => void }) {
   return (
