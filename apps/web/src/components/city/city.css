@@ -198,21 +198,7 @@
 
 /* Strict portrait lock for phones: nothing of the game is visible, only the rotate message. */
 .cr-rotate-gate { display: none; }
-@media (orientation: portrait) and (max-width: 1024px),
-       (orientation: portrait) and (pointer: coarse),
-       (orientation: portrait) and (hover: none),
-       (orientation: portrait) and (any-pointer: coarse) {
-  .cr-rotate-gate {
-    display: flex; position: fixed; inset: 0; z-index: 2147483000;
-    flex-direction: column; align-items: center; justify-content: center; gap: 44px; padding: 32px;
-    background: #0b0a18; opacity: 1; text-align: center; pointer-events: auto; touch-action: none;
-    font-family: var(--cr-font), ui-monospace, monospace;
-  }
-  .cr-root { visibility: hidden !important; }
-}
-.cr-rotate-gate-phone { width: 64px; height: 108px; border: 5px solid #38e8ff; border-radius: 10px; position: relative; box-shadow: 0 0 22px rgba(56, 232, 255, 0.5); animation: crRot 2.4s ease-in-out infinite; }
-.cr-rotate-gate-phone i { position: absolute; left: 50%; bottom: 6px; width: 14px; height: 4px; margin-left: -7px; background: #38e8ff; }
-.cr-rotate-gate-msg { margin: 0; font-size: 24px; line-height: 1.3; font-weight: 700; color: #ffffff; letter-spacing: 0.02em; }
+/* Portrait & landscape phones both supported */
 
 /* Name entry with a phone keyboard open: pin the form to the top of the visible viewport as one compact row. */
 .cr-ob-kb { align-items: flex-start !important; justify-content: center; padding: 4px 8px !important; overflow: hidden; background: #0b0a18; }
@@ -334,4 +320,17 @@
 @media (max-height: 520px) {
   .cr-dlg-body { max-height: calc(100vh - 64px); overflow-y: auto; overflow-x: hidden; }
   .cr-dlg-head { max-width: calc(100% - 124px); }
+}
+
+@media (max-width: 540px) {
+  .cr-joy { left: 14px; bottom: 70px; width: 112px; height: 112px; }
+  .cr-act { right: 14px; bottom: 70px; width: 64px; height: 64px; }
+  .cr-move-toggle { top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); }
+  .cr-hint { display: none !important; }
+}
+
+/* Portrait 390x844: keep STICK toggle under RUSH COINS, never overlapping location card */
+@media (max-width: 540px) {
+  .cr-move-toggle { top: 82px !important; right: 8px !important; left: auto !important; transform: none !important; height: 24px !important; padding: 0 7px !important; font-size: 9px !important; }
+  .v7-stack { top: 112px !important; }
 }

@@ -18,11 +18,6 @@ export default function CityEntry() {
   return (
     <div className={pixel.variable + " " + press.variable}>
       <CityGame />
-      {/* Portrait phones see only this screen: pure CSS, so it covers the game before any script runs. */}
-      <div className="cr-rotate-gate" role="alert" aria-live="polite">
-        <div className="cr-rotate-gate-phone" aria-hidden><i /></div>
-        <p className="cr-rotate-gate-msg">Kindly rotate your phone to play.</p>
-      </div>
     </div>
   );
 }

@@ -15,7 +15,7 @@ import "./v7/v7.css";
 import { V7Icon, Banners, TopLeft, TopRight, IconStack, ChatBar, BagModal, MapModal, Panel, DESTS, type Banner, type ChatMsg, type BagEntry, type StackId, type Dest } from "./v7/ui";
 import MiningGame, { type Gem } from "./v7/MiningGame";
 import FishingGame from "./v7/FishingGame";
-import { FarmLayer, FarmHotbar, SEED_INFO, CROP_ICON, tileProgress, type FarmTool, type Tile } from "./v7/FarmLayer";
+import { FarmLayer, FarmHotbar, SEED_INFO, CROP_ICON, tileProgress, farmTileCenter, type FarmTool, type Tile } from "./v7/FarmLayer";
 import { CharPreview } from "./Onboarding";
 import { Joystick, ActionButton, MoveToggle, MOVE_MODE_KEY, type MoveMode } from "./TouchControls";
 
@@ -23,7 +23,8 @@ const SCENES = ["city", "home"];
 const LAZY_SCENES = ["townhall", "market", "toolshop", "farm", "dock", "minegate", "mine", "arena", "exchange", "guild", "barn", "farmhouse", "th_mayor", "th_council", "th_records", "cottage", "villa", "manor"];
 const HOUSE_INTERIORS = ["home", "cottage", "villa", "manor"];
 type HouseInteract = Interact & { house?: string; back?: boolean };
-const PLAZA: [number, number] = [1536, 1010];
+const PLAZA: [number, number] = [3200, 585];
+const FARM_TILE_COUNT = 57;
 const PROFILE_KEY = "crystalrush.profile.v1", SAVE_KEY = "crystalrush.save.v1";
 
 type Bag = Partial<Record<ItemId, number>>;
@@ -39,7 +40,7 @@ const freshSave = (starter: number): Save => ({
   tools: { pickaxe: { id: "pickaxe", tier: 0, dur: MAX_DUR[0] }, rod: { id: "rod", tier: 0, dur: MAX_DUR[0] }, hoe: { id: "hoe", tier: 0, dur: MAX_DUR[0] } },
   active: starter === 1 ? "pickaxe" : starter === 2 ? "rod" : "hoe", tasks: {}, plots: Array.from({ length: 18 }, () => ({ state: "grass" as const })),
   flags: { mayor: false, board: false, travelled: false, sold: false }, earned: 0, restAt: 0,
-  xp: { mining: 0, fishing: 0, farming: 0 }, tiles: Array.from({ length: 24 }, () => ({})), skates: false, v7: true, day0: Date.now(),
+  xp: { mining: 0, fishing: 0, farming: 0 }, tiles: Array.from({ length: FARM_TILE_COUNT }, () => ({})), skates: false, v7: true, day0: Date.now(),
 });
 const TITLES: Record<string, string> = { home: "Your Cottage", cottage: "Cottage", villa: "Villa", manor: "Manor", dock: "Crystal Lake", mine: "Crystal Mine", farm: "Sunfield Farm", city: "Crystal Hollow",
   minegate: "Mine Gate Road", townhall: "Town Hall", th_mayor: "Mayor's Office", th_council: "Council Chamber", th_records: "Records Room",
@@ -71,7 +72,7 @@ export default function CityGame() {
   const [save, setSave] = useState<Save>(() => freshSave(1));
   const saveRef = useRef(save); saveRef.current = save;
   const profileRef = useRef(profile); profileRef.current = profile;
-  const [hud, setHud] = useState<HudState>({ scene: "city", zone: "Town Hall Plaza", tileX: 48, tileY: 31, prompt: null });
+  const [hud, setHud] = useState<HudState>({ scene: "city", zone: "Town Hall Plaza", tileX: 100, tileY: 18, prompt: null });
   const [dlg, setDlg] = useState<{ id: string; build: (s: Save) => DialogueData } | null>(null);
   const [fade, setFade] = useState(false);
   const [title, setTitle] = useState<string | null>(null);
@@ -136,6 +137,7 @@ export default function CityGame() {
       if (s) {
         const parsed = JSON.parse(s) as Partial<Save>; const fresh = freshSave(1); const merged: Save = { ...fresh, ...parsed } as Save;
         if (!parsed.v7) { merged.bag = { ...fresh.bag, ...(parsed.bag ?? {}) }; merged.v7 = true; merged.tiles = fresh.tiles; merged.xp = fresh.xp; merged.day0 = fresh.day0; merged.skates = false; }
+        if ((merged.tiles?.length ?? 0) < FARM_TILE_COUNT) { merged.tiles = [...(merged.tiles ?? []), ...Array.from({ length: FARM_TILE_COUNT - (merged.tiles?.length ?? 0) }, () => ({}))]; }
         setSave(merged);
       }
       setMuted(localStorage.getItem("crystalrush.muted") === "1");
@@ -409,9 +411,10 @@ export default function CityGame() {
   }, [wear, addItem, upd, pushBanner, say]);
 
   const farmTap = useCallback((i: number) => {
-    const e = engineRef.current; const g = e?.scene.farmGrid; if (!e || !g) return;
+    const e = engineRef.current; const grids = e?.scene.farmGrids ?? (e?.scene.farmGrid ? [e.scene.farmGrid] : []); if (!e || !grids.length) return;
+    const pos = farmTileCenter(grids, i); if (!pos) return;
+    const [cx, cy] = pos;
     const s = saveRef.current; const t: Tile = s.tiles[i] ?? {}; const nowT = Date.now();
-    const cx = g.x + ((i % g.cols) + 0.5) * (g.w / g.cols), cy = g.y + (Math.floor(i / g.cols) + 0.5) * (g.h / g.rows);
     e.player.dir = Math.abs(cx - e.player.x) > Math.abs(cy - e.player.y) ? (cx < e.player.x ? "left" : "right") : (cy < e.player.y ? "up" : "down");
     const farmer = profileRef.current?.starter === 3;
     const pr = tileProgress(t, nowT);
@@ -474,7 +477,7 @@ export default function CityGame() {
     const fit = () => {
       eng.resize(window.innerWidth, window.innerHeight, Math.min(3, window.devicePixelRatio || 1));
       const c = window.matchMedia("(pointer: coarse)").matches; setCoarse(c);
-      setPortraitTouch(c && window.innerHeight > window.innerWidth);
+      setPortraitTouch(false);
     };
     fit(); window.addEventListener("resize", fit); window.addEventListener("orientationchange", fit);
     let alive = true; const t0 = performance.now();
@@ -602,7 +605,7 @@ export default function CityGame() {
   const active = TASKS.filter((t) => save.tasks[t.id]?.accepted && !save.tasks[t.id]?.done);
   const promptLabel = hud.prompt?.prompt ?? "";
   const eng = engineRef.current;
-  const farmGrid = hud.scene === "farm" ? eng?.scene?.farmGrid : undefined;
+  const farmGrids = hud.scene === "farm" ? (eng?.scene.farmGrids ?? (eng?.scene.farmGrid ? [eng.scene.farmGrid] : [])) : [];
   const portraitUrl = phase === "playing" ? portraitOf("player") : null;
   const sceneTitle = TITLES[hud.scene] ?? eng?.scene?.city ?? "Crystal Hollow";
   const objList: { text: string; ok?: boolean; count?: string }[] = [
@@ -655,9 +658,9 @@ export default function CityGame() {
           <TopLeft portrait={portraitUrl} title={sceneTitle} zone={hud.zone} clock={gameClock(save.day0 ?? now, now)} objectives={objList} open={objOpen} onToggle={() => setObjOpen((o) => !o)} />
           <TopRight gold={save.gold} rush={save.rush ?? 0} onRushInfo={() => setStoreOpen(true)} softName={SOFT_CURRENCY} premiumName={PREMIUM_CURRENCY} />
           <IconStack skates={save.skates} bagCount={bagCount(save.bag)} active={bagOpen ? "bag" : mapOpen ? "map" : panel} onPress={stackPress} events={3} />
-          {farmGrid && eng && <FarmLayer engine={eng} grid={farmGrid} tiles={save.tiles} tool={farmTool} now={now} onTap={farmTap} canPlant={(save.bag[farmTool as ItemId] ?? 0) > 0} />}
-          {farmGrid && !dlg && !bagOpen && <FarmHotbar tool={farmTool} setTool={(t) => { setFarmTool(t); sfx.click(); }} counts={save.bag as Record<string, number>} />}
-          {!mining && !fishing2 && !(farmGrid && joy) && <div className={farmGrid ? "v7-chat-up" : ""}><ChatBar msgs={chat} onSend={sendChat} joy={joy} name={profile?.name ?? "settler"} /></div>}
+          {farmGrids.length > 0 && eng && <FarmLayer engine={eng} grids={farmGrids} tiles={save.tiles} tool={farmTool} now={now} onTap={farmTap} canPlant={(save.bag[farmTool as ItemId] ?? 0) > 0} />}
+          {farmGrids.length > 0 && !dlg && !bagOpen && <FarmHotbar tool={farmTool} setTool={(t) => { setFarmTool(t); sfx.click(); }} counts={save.bag as Record<string, number>} />}
+          {!mining && !fishing2 && !(farmGrids.length > 0 && joy) && <div className={farmGrids.length > 0 ? "v7-chat-up" : ""}><ChatBar msgs={chat} onSend={sendChat} joy={joy} name={profile?.name ?? "settler"} /></div>}
           {joy && !dlg && !fishing && !bagOpen && !menuOpen && !storeOpen && board === null && !mining && !fishing2 && !mapOpen && (
             <>
               <Joystick engine={engineRef} />
@@ -772,18 +775,6 @@ export default function CityGame() {
         <LoadingScreen progress={progress} ready={ready} leaving={leaving} onPlay={onPlay} onContinue={profile ? onContinue : undefined} onNew={profile ? onPlay : undefined} name={profile?.name} />
       )}
       {phase === "onboarding" && <Onboarding onDone={onboardDone} initial={null} />}
-
-      {portraitTouch && (
-        <div className="cr-rotate absolute inset-0 z-[60] flex flex-col items-center justify-center gap-6 p-8 text-center">
-          <div className="cr-rotate-phone" aria-hidden><i /></div>
-          <div>
-            <div className="cr-h2">Rotate your phone</div>
-            <div className="cr-hint mt-2 max-w-[260px]">Crystal Hollow plays in landscape. Turn your phone sideways to continue.</div>
-          </div>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/city/v7/icons/crystal_blue.png" width={36} height={36} alt="" className="cr-rotate-gem" />
-        </div>
-      )}
     </div>
   );
 }

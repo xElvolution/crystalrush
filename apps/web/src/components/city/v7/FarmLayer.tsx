@@ -1,8 +1,8 @@
 "use client";
-/* Sunfield Farm tile-by-tile planting: an interactive grid laid exactly over the fenced tilled soil of the farm art.
+/* Sunfield Farm tile-by-tile planting: interactive grids laid accurately over every fenced tilled soil plot of the farm art.
    The layer lives in world coordinates and follows the camera every frame (no React re-render per frame). */
 import { useEffect, useRef } from "react";
-import type { CityEngine } from "../engine";
+import type { CityEngine, FarmGrid } from "../engine";
 import { V7Icon } from "./ui";
 
 export type FarmTool = "seed_sunberry" | "seed_wheat" | "seed_moonroot" | "watering_can" | "harvest_basket";
@@ -15,8 +15,23 @@ export const SEED_INFO: Record<string, { crop: NonNullable<Tile["crop"]>; grow: 
 export const CROP_ICON: Record<string, string> = { crop_sunberry: "crop_sunberry", wheat: "crop_wheat", crop_moonroot: "crop_moonroot" };
 export function tileProgress(t: Tile, now: number) { return t.at && t.dur ? Math.min(1, (now - t.at) / (t.dur * 1000)) : 0; }
 
-export function FarmLayer({ engine, grid, tiles, tool, now, onTap, canPlant }: {
-  engine: CityEngine; grid: { x: number; y: number; w: number; h: number; cols: number; rows: number }; tiles: Tile[]; tool: FarmTool; now: number;
+export function farmTileCenter(grids: FarmGrid[], index: number): [number, number] | null {
+  let offset = 0;
+  for (const g of grids) {
+    const count = g.cols * g.rows;
+    if (index < offset + count) {
+      const local = index - offset;
+      const cx = g.x + ((local % g.cols) + 0.5) * (g.w / g.cols);
+      const cy = g.y + (Math.floor(local / g.cols) + 0.5) * (g.h / g.rows);
+      return [cx, cy];
+    }
+    offset += count;
+  }
+  return null;
+}
+
+export function FarmLayer({ engine, grids, tiles, tool, now, onTap, canPlant }: {
+  engine: CityEngine; grids: FarmGrid[]; tiles: Tile[]; tool: FarmTool; now: number;
   onTap: (i: number) => void; canPlant: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -30,29 +45,41 @@ export function FarmLayer({ engine, grid, tiles, tool, now, onTap, canPlant }: {
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [engine]);
-  const tw = grid.w / grid.cols, th = grid.h / grid.rows;
+
+  let offset = 0;
+  const cells: React.ReactNode[] = [];
+  for (let gi = 0; gi < grids.length; gi++) {
+    const grid = grids[gi];
+    const tw = grid.w / grid.cols, th = grid.h / grid.rows;
+    const count = grid.cols * grid.rows;
+    for (let local = 0; local < count; local++) {
+      const idx = offset + local;
+      const t = tiles[idx] ?? {};
+      const cx = local % grid.cols, cy = Math.floor(local / grid.cols);
+      const pr = tileProgress(t, now), ready = !!t.crop && pr >= 1, growing = !!t.crop && pr < 1;
+      const empty = !t.crop;
+      const can = (empty && tool.startsWith("seed_") && canPlant) || (growing && tool === "watering_can" && !t.wet) || ready;
+      const stage = pr < 0.34 ? "sprout1" : pr < 0.67 ? "sprout2" : "sprout3";
+      const left = growing ? Math.max(0, Math.ceil(((t.dur ?? 0) * 1000 - (now - (t.at ?? 0))) / 1000)) : 0;
+      const sz = stage === "sprout1" ? 0.42 : stage === "sprout2" ? 0.62 : 0.8;
+      cells.push(
+        <div key={idx} className={"v7-tile " + (can ? "can " : "") + (t.wet && growing ? "wet " : "") + (ready ? "rdy" : "")}
+          style={{ left: grid.x + cx * tw, top: grid.y + cy * th, width: tw, height: th }}
+          onPointerDown={(e) => { e.stopPropagation(); }} onClick={(e) => { e.stopPropagation(); onTap(idx); }} data-tile={idx} role="button" aria-label={"Farm tile " + (idx + 1)}>
+          {t.crop && <V7Icon name={ready ? "sprout3" : stage} className="v7-crop" size={Math.round(th * sz)} />}
+          {ready && <V7Icon name={CROP_ICON[t.crop!]} className="v7-crop" size={Math.round(th * 0.5)} />}
+          {growing && <span className="v7-tmr">{"00:" + String(left).padStart(2, "0")}</span>}
+          {ready && <span className="v7-tmr rdy">READY!</span>}
+          {empty && can && <span className="v7-tap">PLANT</span>}
+        </div>
+      );
+    }
+    offset += count;
+  }
+
   return (
     <div ref={ref} className="v7-farm v7" style={{ width: engine.scene.width, height: engine.scene.height }}>
-      {tiles.slice(0, grid.cols * grid.rows).map((t, i) => {
-        const cx = i % grid.cols, cy = Math.floor(i / grid.cols);
-        const pr = tileProgress(t, now), ready = !!t.crop && pr >= 1, growing = !!t.crop && pr < 1;
-        const empty = !t.crop;
-        const can = (empty && tool.startsWith("seed_") && canPlant) || (growing && tool === "watering_can" && !t.wet) || ready;
-        const stage = pr < 0.34 ? "sprout1" : pr < 0.67 ? "sprout2" : "sprout3";
-        const left = growing ? Math.max(0, Math.ceil(((t.dur ?? 0) * 1000 - (now - (t.at ?? 0))) / 1000)) : 0;
-        const sz = stage === "sprout1" ? 0.42 : stage === "sprout2" ? 0.62 : 0.8;
-        return (
-          <div key={i} className={"v7-tile " + (can ? "can " : "") + (t.wet && growing ? "wet " : "") + (ready ? "rdy" : "")}
-            style={{ left: grid.x + cx * tw, top: grid.y + cy * th, width: tw, height: th }}
-            onPointerDown={(e) => { e.stopPropagation(); }} onClick={(e) => { e.stopPropagation(); onTap(i); }} data-tile={i} role="button" aria-label={"Farm tile " + (i + 1)}>
-            {t.crop && <V7Icon name={ready ? "sprout3" : stage} className="v7-crop" size={Math.round(th * sz)} />}
-            {ready && <V7Icon name={CROP_ICON[t.crop!]} className="v7-crop" size={Math.round(th * 0.5)} />}
-            {growing && <span className="v7-tmr">{"00:" + String(left).padStart(2, "0")}</span>}
-            {ready && <span className="v7-tmr rdy">READY!</span>}
-            {empty && can && <span className="v7-tap">PLANT</span>}
-          </div>
-        );
-      })}
+      {cells}
     </div>
   );
 }

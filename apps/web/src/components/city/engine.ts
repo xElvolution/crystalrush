@@ -10,13 +10,15 @@ export interface FountainFx { kind: "fountain"; x: number; y: number; rx: number
 export interface Interact { id: string; kind: string; prompt: string; title?: string; x: number; y: number; w: number; h: number; to?: string; npc?: string; at?: [number, number]; face?: Dir }
 export interface Zone { name: string; x: number; y: number; w: number; h: number }
 export interface NpcDef { name: string; sheet: string; route: [number, number][]; idle?: number; face?: Dir; id?: string }
+export interface FarmGrid { x: number; y: number; w: number; h: number; cols: number; rows: number; label?: string }
 export interface SceneData {
   id: string; width: number; height: number; city: string; spawn: [number, number]; ground: string;
   sprites: Record<string, SpriteInfo>; objects: MapObject[]; colliders: Rect[]; interact: Interact[];
   lights: [number, number, number, string][]; smoke: [number, number][]; water: Rect[]; zones: Zone[]; npcs: NpcDef[];
   view?: number; charScale?: number; indoor?: boolean; extraSprites?: string[]; music?: string; bg?: string;
   fx?: FountainFx[]; ambient?: { butterflies?: [number, number][]; birds?: boolean };
-  farmGrid?: { x: number; y: number; w: number; h: number; cols: number; rows: number };
+  farmGrid?: FarmGrid;
+  farmGrids?: FarmGrid[];
 }
 export interface HudState { scene: string; zone: string; tileX: number; tileY: number; prompt: Interact | null }
 export type Dir = "down" | "left" | "up" | "right";

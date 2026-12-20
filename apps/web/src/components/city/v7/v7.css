@@ -278,3 +278,63 @@
 .v7-chat-up .v7-chat { bottom: 96px; }
 .v7-chat-log div { overflow-wrap: anywhere; }
 @media (max-height: 520px) { .v7-chat-up .v7-chat { bottom: 62px; } }
+
+/* FarmHotbar SELECTED badge spacing fix */
+.v7-hot { overflow: visible !important; }
+.v7-hs { overflow: visible !important; padding-top: 4px; }
+.v7-hs .seltag { top: -13px !important; left: 50% !important; transform: translateX(-50%) !important; white-space: nowrap; z-index: 5; }
+
+/* Mobile Portrait (390x844) cohesive layout: comfortable touch targets, zero overlaps */
+@media (max-width: 540px) {
+  .v7-tl { top: max(8px, env(safe-area-inset-top)); left: 8px; gap: 5px; max-width: calc(100vw - 148px); }
+  .v7-id { padding: 5px 7px; gap: 6px; }
+  .v7-id .v7-port { width: 34px; height: 34px; }
+  .v7-id h1 { font-size: 9px; line-height: 1.25; }
+  .v7-id .v7-sub { font-size: 6px; }
+  .v7-obj { width: min(210px, calc(100vw - 92px)); padding: 6px 8px; }
+  .v7-obj li { font-size: 6px; line-height: 1.45; }
+  .v7-tr { top: max(8px, env(safe-area-inset-top)); right: 8px; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .v7-cur { padding: 4px 7px; gap: 5px; min-width: 0; }
+  .v7-cur .v7-ic { width: 18px; height: 18px; }
+  .v7-cur small { font-size: 5px; }
+  .v7-cur span { font-size: 8px; }
+  .v7-stack { right: 8px; top: auto; bottom: 138px; transform: none; gap: 5px; }
+  .v7-ico { width: 44px; height: 44px; padding: 3px; }
+  .v7-ico .v7-ic { width: 22px; height: 22px; }
+  .v7-ico span { font-size: 5px; }
+  .v7-chat { left: 8px; right: 8px; width: auto; bottom: max(12px, env(safe-area-inset-bottom)); }
+  .v7-chat-up .v7-chat { bottom: 138px; }
+  .v7-hot { bottom: 72px; left: 8px; right: 8px; transform: none; justify-content: space-between; padding: 5px 6px; gap: 4px; max-width: calc(100vw - 16px); }
+  .v7-hs { flex: 1; width: auto; min-width: 0; height: 44px; padding: 0 3px; gap: 2px; justify-content: center; }
+  .v7-hs .v7-ic { width: 24px; height: 24px; }
+  .v7-hs .nm, .v7-hs br { display: none; }
+  .v7-hs .ct { font-size: 7px; }
+  .v7-bag { width: calc(100vw - 16px); max-height: 82vh; }
+  .v7-bag-in { grid-template-columns: 1fr; }
+  .v7-map { width: calc(100vw - 16px); max-height: 84vh; }
+  .v7-dests { grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .v7-dest { height: 74px; }
+  .v7-panel { right: 8px; left: 8px; width: auto; top: 88px; }
+  .v7-banners { right: 8px; top: 96px; }
+}
+
+
+/* ---------- portrait polish v9 (zero overlaps on 390x844) */
+@media (max-width: 540px) {
+  .v7-tl { left: 8px; top: 8px; max-width: calc(100vw - 138px); }
+  .v7-loc { min-width: 0; max-width: 100%; padding: 5px 8px 5px 5px; gap: 7px; overflow: hidden; }
+  .v7-av { width: 36px; height: 36px; flex: none; }
+  .v7-av img { width: 46px; height: 46px; margin-top: 7px; }
+  .v7-loc-t { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .v7-loc-s { font-size: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .v7-obj { width: min(215px, calc(100vw - 138px)); }
+  .v7-tr { right: 8px !important; top: 8px !important; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .v7-cur { height: 30px; padding: 0 7px; font-size: 8px; gap: 5px; }
+  .v7-cur small { font-size: 5px; }
+  .cr-move-toggle { top: 76px !important; right: 8px !important; left: auto !important; transform: none !important; height: 26px !important; padding: 0 8px !important; font-size: 9px !important; }
+  .v7-stack { top: 112px !important; right: 6px !important; width: 54px !important; gap: 4px !important; }
+  .v7-ib { width: 52px !important; height: 40px !important; }
+  .v7-ib .v7-ic { width: 22px !important; height: 22px !important; }
+  .v7-ib span { font-size: 5.5px !important; }
+  .v7-chat.joy { bottom: 164px !important; left: 8px !important; width: min(240px, calc(100vw - 88px)) !important; }
+}

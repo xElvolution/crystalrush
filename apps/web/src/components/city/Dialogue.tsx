@@ -61,7 +61,7 @@ export default function Dialogue({ d, onClose }: { d: DialogueData; onClose: () 
         <div className="cr-dlg-btns" onClick={(e) => e.stopPropagation()}>
           {!last && <button className="cr-skip" onClick={() => { setPage(d.pages.length - 1); setShown(9999); sfx.tick(); }}>SKIP</button>}
           <button className="cr-x" aria-label="Close" onClick={onClose}>
-            <svg viewBox="0 0 10 10" width="12" height="12" aria-hidden><path d="M1 1h2v1h1v1h2V2h1V1h2v2H8v1H7v2h1v1h1v2H7V8H6V7H4v1H3v1H1V7h1V6h1V4H2V3H1z" fill="currentColor" /></svg>
+            <span aria-hidden style={{ fontSize: 12, lineHeight: 1, fontWeight: 700 }}>X</span>
           </button>
         </div>
         <div className="cr-dlg-body">
